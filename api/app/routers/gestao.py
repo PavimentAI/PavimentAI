@@ -2,11 +2,17 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
-from .. import auditoria
+from .. import auditoria, avisos_cidadao
 from ..db import get_conn
 from ..deps import exigir_gestao_da_area, exigir_papel
 from ..paginacao import paginar
-from ..schemas import AnaliseIn, MudarStatusIn, OcorrenciaOut, TriagemIn
+from ..schemas import (
+    AnaliseIn,
+    AtualizarOcorrenciaGestaoIn,
+    MudarStatusIn,
+    OcorrenciaOut,
+    TriagemIn,
+)
 from .ocorrencias import COLUNAS
 
 router = APIRouter(prefix="/gestao", tags=["Gestão"])
@@ -25,15 +31,21 @@ LATERAL_IA = """
     ) ia ON true
 """
 
+# Pontuação de 0 a 100: gravidade (40) + dias esperando (30) + buracos perto (20) + certeza da IA (10)
+PONTUACAO = """
+    CASE WHEN status <> 'aberta' THEN 0 ELSE
+        CASE gravidade WHEN 'grave' THEN 40 WHEN 'moderado' THEN 25 WHEN 'leve' THEN 10 ELSE 0 END
+        + LEAST(30, FLOOR(EXTRACT(EPOCH FROM now() - criado_em) / 86400))
+        + LEAST(20, 5 * vizinhas)
+        + ROUND(10 * COALESCE(confianca_ia, 0))
+    END::int
+"""
+
 ORDENS = {
-    "prioridade": (
-        "CASE gravidade WHEN 'grave' THEN 3 WHEN 'moderado' THEN 2 WHEN 'leve' THEN 1 ELSE 0 END DESC, "
-        "sinalizacoes_pendentes DESC, criado_em ASC"
-    ),
+    "prioridade": "pontuacao DESC, criado_em ASC, id_ocorrencia",
     "recentes": "criado_em DESC",
     "antigas": "criado_em ASC",
 }
-
 
 def _escopo(u, id_area: int | None) -> int | None:
     """Isolamento: gestor enxerga SEMPRE só a própria cidade. Admin escolhe (ou vê todas)."""
@@ -100,6 +112,71 @@ def resumo(
         "triagem_pendente": triagem_pendente,
     }
 
+@router.get("/estatisticas")
+def estatisticas(
+    dias: Annotated[int, Query(ge=1, le=365, description="Período analisado")] = 30,
+    id_area: Annotated[int | None, Query(ge=1, description="Só para admin")] = None,
+    u=Depends(Gestao),
+    conn=Depends(get_conn),
+):
+    """Registradas, resolvidas, tempo médio de solução e evolução diária no período."""
+    area = _escopo(u, id_area)
+    params = {"a": area, "dias": dias}
+    # 00h do primeiro dia do período, no horário de São Paulo
+    inicio = (
+        "((date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') "
+        "- make_interval(days => %(dias)s - 1)) AT TIME ZONE 'America/Sao_Paulo')"
+    )
+    # Duplicadas e recusadas na triagem não contam
+    cte = """
+        WITH validas AS (
+            SELECT o.tipo, o.criado_em, o.status,
+                   (SELECT max(h.alterado_em) FROM historico_status h
+                     WHERE h.id_ocorrencia = o.id_ocorrencia AND h.status_novo = 'resolvida')
+                       AS resolvida_em
+            FROM ocorrencias o
+            WHERE (%(a)s::int IS NULL OR o.id_area = %(a)s::int)
+              AND o.status <> 'duplicada' AND o.triagem_decisao IS DISTINCT FROM 'recusada'
+        )
+    """
+
+    totais = conn.execute(
+        cte + f"""
+        SELECT count(*) FILTER (WHERE criado_em >= {inicio}) AS registradas,
+               count(*) FILTER (WHERE status = 'resolvida' AND resolvida_em >= {inicio}) AS resolvidas,
+               round((avg(EXTRACT(EPOCH FROM resolvida_em - criado_em))
+                      FILTER (WHERE status = 'resolvida' AND resolvida_em >= {inicio})
+                      / 3600)::numeric, 1)::float8 AS tempo_medio_solucao_horas,
+               count(*) FILTER (WHERE status = 'aberta') AS abertas_agora
+        FROM validas
+        """,
+        params,
+    ).fetchone()
+
+    por_tipo = conn.execute(
+        cte + f"SELECT tipo, count(*) AS n FROM validas WHERE criado_em >= {inicio} "
+        "GROUP BY tipo ORDER BY n DESC, tipo",
+        params,
+    ).fetchall()
+
+    por_dia = conn.execute(
+        cte + f"""
+        SELECT d::date AS dia,
+               (SELECT count(*) FROM validas
+                 WHERE (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = d::date) AS registradas,
+               (SELECT count(*) FROM validas
+                 WHERE status = 'resolvida'
+                   AND (resolvida_em AT TIME ZONE 'America/Sao_Paulo')::date = d::date) AS resolvidas
+        FROM generate_series(
+                 {inicio} AT TIME ZONE 'America/Sao_Paulo',
+                 date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo'),
+                 interval '1 day') AS d
+        ORDER BY d
+        """,
+        params,
+    ).fetchall()
+
+    return {"id_area": area, "dias": dias, **totais, "por_tipo": por_tipo, "por_dia": por_dia}
 
 @router.get("/ocorrencias")
 def listar(
@@ -123,20 +200,26 @@ def listar(
             SELECT o.id_ocorrencia, o.tipo, o.categoria, o.descricao, o.status,
                    o.latitude, o.longitude, o.criado_em, o.verificada_em, o.id_area,
                    o.situacao_ia, o.triagem_decisao,
+                   c.nome AS criador_nome,
                    COALESCE(o.gravidade_verificada, o.gravidade_cidadao, ia.gravidade_ia) AS gravidade,
                    ia.confianca_max AS confianca_ia,
                    (SELECT count(*) FROM ocorrencia_midias om
                      WHERE om.id_ocorrencia = o.id_ocorrencia) AS qtd_fotos,
                    (SELECT count(*) FROM sinalizacoes s
                      WHERE s.id_ocorrencia = o.id_ocorrencia AND s.status_analise = 'pendente')
-                       AS sinalizacoes_pendentes
+                       AS sinalizacoes_pendentes,
+                   (SELECT count(*) FROM ocorrencias v
+                     WHERE v.id_ocorrencia <> o.id_ocorrencia AND v.status = 'aberta'
+                       AND v.id_area = o.id_area
+                       AND ST_DWithin(v.localizacao, o.localizacao, 50)) AS vizinhas
             FROM ocorrencias o
+            LEFT JOIN usuarios c ON c.id_usuario = o.id_usuario_criador
             {LATERAL_IA}
             WHERE (%(area)s::int IS NULL OR o.id_area = %(area)s::int)
               AND (%(status)s::text IS NULL OR o.status = %(status)s::text)
               AND (%(tipo)s::text IS NULL OR o.tipo = %(tipo)s::text)
         )
-        SELECT *, count(*) OVER () AS total FROM base
+        SELECT *, {PONTUACAO} AS pontuacao, count(*) OVER () AS total FROM base
         WHERE (%(gravidade)s::text IS NULL OR gravidade = %(gravidade)s::text)
         ORDER BY {ORDENS[ordenar]}
         LIMIT %(limite)s OFFSET %(desloc)s
@@ -223,6 +306,41 @@ def detalhe(id_ocorrencia: IdBigint, u=Depends(Gestao), conn=Depends(get_conn)):
     }
 
 
+@router.put("/ocorrencias/{id_ocorrencia}", response_model=OcorrenciaOut)
+def atualizar(
+    id_ocorrencia: IdBigint,
+    dados: AtualizarOcorrenciaGestaoIn,
+    u=Depends(Gestao),
+    conn=Depends(get_conn),
+):
+    """Atualiza a descrição sem alterar o relato original do cidadão."""
+    o = conn.execute(
+        "SELECT id_area FROM ocorrencias WHERE id_ocorrencia = %s FOR UPDATE",
+        (id_ocorrencia,),
+    ).fetchone()
+    if o is None:
+        raise HTTPException(404, "Ocorrência não encontrada")
+    exigir_gestao_da_area(u, o["id_area"])
+
+    atualizada = conn.execute(
+        f"""
+        UPDATE ocorrencias SET descricao = %s
+        WHERE id_ocorrencia = %s
+        RETURNING {COLUNAS}
+        """,
+        (dados.descricao, id_ocorrencia),
+    ).fetchone()
+    auditoria.registrar(
+        conn,
+        "ocorrencia_descricao_alterada",
+        u["id_usuario"],
+        "ocorrencias",
+        id_ocorrencia,
+        {"campo": "descricao"},
+    )
+    return atualizada
+
+
 @router.post("/ocorrencias/{id_ocorrencia}/status", response_model=OcorrenciaOut)
 def mudar_status(
     id_ocorrencia: IdBigint,
@@ -232,7 +350,7 @@ def mudar_status(
 ):
     """Resolver, descartar, marcar como duplicada ou reabrir. Também confirma a gravidade."""
     o = conn.execute(
-        "SELECT id_ocorrencia, tipo, status, id_area, triagem_decisao "
+        "SELECT id_ocorrencia, tipo, status, id_area, triagem_decisao, id_usuario_criador "
         "FROM ocorrencias WHERE id_ocorrencia = %s FOR UPDATE",
         (id_ocorrencia,),
     ).fetchone()
@@ -316,6 +434,17 @@ def mudar_status(
                 dados.justificativa,
             ),
         )
+        # Avisa quem registrou a ocorrência (item 6)
+        avisos_cidadao.avisar_mudanca_status(
+            conn,
+            id_ocorrencia=id_ocorrencia,
+            tipo=o["tipo"],
+            id_destinatario=o["id_usuario_criador"],
+            id_autor=u["id_usuario"],
+            status_anterior=atual,
+            status_novo=dados.status,
+            justificativa=dados.justificativa,
+        )
 
     auditoria.registrar(
         conn,
@@ -332,6 +461,17 @@ def mudar_status(
     )
 
     return nova
+
+
+@router.delete("/ocorrencias/{id_ocorrencia}", response_model=OcorrenciaOut)
+def cancelar(id_ocorrencia: IdBigint, u=Depends(Gestao), conn=Depends(get_conn)):
+    """Cancela sem apagar dados, mantendo histórico e auditoria."""
+    return mudar_status(
+        id_ocorrencia,
+        MudarStatusIn(status="descartada", justificativa="Cancelada pela gestão"),
+        u,
+        conn,
+    )
 
 
 @router.get("/sinalizacoes")
@@ -462,7 +602,7 @@ def decidir_triagem(
     """Aprova (a ocorrência vai para o mapa) ou recusa (fica descartada, com o motivo no histórico)."""
     o = conn.execute(
         """
-        SELECT id_ocorrencia, status, id_area, situacao_ia, triagem_decisao
+        SELECT id_ocorrencia, tipo, status, id_area, situacao_ia, triagem_decisao, id_usuario_criador
         FROM ocorrencias WHERE id_ocorrencia = %s FOR UPDATE
         """,
         (id_ocorrencia,),
@@ -512,6 +652,17 @@ def decidir_triagem(
                 novo_status,
                 f"Recusada na triagem: {dados.motivo}",
             ),
+        )
+        # Avisa quem registrou a ocorrência (item 6)
+        avisos_cidadao.avisar_mudanca_status(
+            conn,
+            id_ocorrencia=id_ocorrencia,
+            tipo=o["tipo"],
+            id_destinatario=o["id_usuario_criador"],
+            id_autor=u["id_usuario"],
+            status_anterior=o["status"],
+            status_novo=novo_status,
+            justificativa=dados.motivo,
         )
 
     auditoria.registrar(

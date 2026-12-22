@@ -4,13 +4,14 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import get_conn, pool, pool_admin
 from .erros import registrar_handlers
 from .notificacoes import laco_de_verificacao
-from .routers import admin, alertas, areas, auth, cep, fotos, gestao, ocorrencias, sinalizacoes
+from .routers import admin, alertas, areas, auth, avisos, cep, fotos, gestao, ocorrencias, sinalizacoes
 from .servico_yolo import carregar_modelo
 
 log = logging.getLogger("pavimentai")
@@ -63,6 +64,7 @@ app.include_router(alertas.router)  # antes de gestao: /gestao/alertas não pode
 app.include_router(gestao.router)
 app.include_router(admin.router)
 app.include_router(sinalizacoes.router)
+app.include_router(avisos.router)
 
 
 @app.get("/saude")
@@ -78,6 +80,27 @@ def saude(conn=Depends(get_conn)):
     return {"status": "ok", **row}
 
 
-# O front vai por último, para nunca esconder uma rota da API
+# A página atual fica na raiz do projeto; /web continua servindo os painéis.
 if settings.web_dir.is_dir():
+    diretorio_projeto = settings.web_dir.parent
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    def pagina_inicial():
+        return FileResponse(diretorio_projeto / "index.html")
+
+    @app.get("/mapa.html", include_in_schema=False)
+    def pagina_mapa():
+        return FileResponse(diretorio_projeto / "mapa.html")
+
+    @app.get("/web", include_in_schema=False)
+    @app.get("/web/", include_in_schema=False)
+    def abrir_front_atual():
+        return RedirectResponse("/", status_code=307)
+
+    app.mount(
+        "/assets",
+        StaticFiles(directory=diretorio_projeto / "assets"),
+        name="assets",
+    )
     app.mount("/web", StaticFiles(directory=settings.web_dir, html=True), name="web")

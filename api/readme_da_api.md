@@ -9,7 +9,7 @@ Plataforma inteligente para zeladoria urbana colaborativa (detecção de buracos
 | Perfil | Permissões e Funcionalidades |
 | :--- | :--- |
 | **Cidadão** | Cria conta verificada por e-mail, informa CEP de residência, registra ocorrências geolocalizadas com foto validada por IA (YOLO11n) e sinaliza ocorrências de terceiros. |
-| **Gestor** | Vinculado a **um** município específico. Visualiza indicadores, fila priorizada por gravidade/IA, aprova ou recusa fotos na Fila de Triagem da IA, altera status e analisa sinalizações. |
+| **Gestor** | Vinculado a **um** município específico. Visualiza indicadores, fila priorizada por gravidade/IA, registra e edita ocorrências, aprova ou recusa fotos na Fila de Triagem da IA, altera status e analisa sinalizações. |
 | **Admin** | Cadastra municípios baixando a malha oficial do IBGE, define se a cidade exige residência local, gerencia o catálogo de tipos de ocorrência e promove gestores usando conexão de banco segregada (`pavimentai_admin`). |
 
 ## Como executar localmente
@@ -21,7 +21,7 @@ e um PostgreSQL com PostGIS já rodando:
 pip install -r requirements.txt
 cp .env.example .env            # preencha DB_PASSWORD, DB_ADMIN_PASSWORD e gere um JWT_SECRET novo
 
-# cria o banco do zero: banco.sql + migrações v2..v12 + usuários + cidade de exemplo
+# cria o banco do zero: banco.sql + migrações v2..v15 + usuários + cidade de exemplo
 PGPASSWORD=<senha do postgres> python scripts/inicializar_banco.py
 
 # inicia o servidor
@@ -29,17 +29,27 @@ uvicorn app.main:app --reload
 ```
 
 O `inicializar_banco.py` pode rodar quantas vezes quiser. Para aplicar só um arquivo (por exemplo uma migração nova),
-use `python scripts/aplicar_sql.py sql/migracao_pavimentai_v12.sql`.
+use `python scripts/aplicar_sql.py sql/migracao_pavimentai_v15.sql`.
 
 - **Documentação Interativa (Swagger UI):** `http://127.0.0.1:8000/docs`
 - **Healthcheck (Banco + PostGIS):** `http://127.0.0.1:8000/saude`
 - **Aplicação Web Integrada (SPA):** `http://127.0.0.1:8000/web/`
+
+### Gestão de ocorrências
+
+O painel municipal usa `POST /ocorrencias` para registrar relatos dentro da área permitida e `GET /gestao/ocorrencias` para consultar a fila paginada, incluindo o nome do autor, a descrição e as coordenadas do relato. `GET /gestao/ocorrencias/{id}` abre os detalhes; `PUT /gestao/ocorrencias/{id}` atualiza a descrição; `POST /gestao/ocorrencias/{id}/status` altera o status.
+
+`DELETE /gestao/ocorrencias/{id}` cancela a ocorrência, marcando-a como `descartada` e mantendo o registro, o histórico de status e a auditoria. As rotas de gestão respeitam o isolamento por município.
 
 ### Sessões e tokens de autenticação
 
 `POST /auth/login` devolve um access token de curta duração e um refresh token aleatório. A API guarda somente o hash do refresh token na tabela `sessoes`. Use `POST /auth/refresh` com `{"refresh_token": "..."}` para trocar o refresh token por um novo par; cada refresh invalida o token anterior. `POST /auth/logout` recebe o refresh token atual e revoga a sessão, invalidando também seus access tokens.
 
 Alterar ou redefinir a senha revoga todas as sessões da conta. A migração v11 cria a tabela e as permissões necessárias; aplique-a antes de iniciar uma versão da API com esse fluxo.
+
+No espaço do cidadão, `GET /auth/eu` carrega o perfil; `PATCH /auth/me` atualiza nome e telefone; `PUT /auth/residencia` atualiza o CEP; `POST /auth/me/senha` troca a senha; e `DELETE /auth/me` encerra a conta após confirmação da senha, anonimizando os dados pessoais. `POST /ocorrencias` registra um relato e `GET /ocorrencias/minhas` lista os relatos da conta.
+
+Na administração, `GET /admin/usuarios` lista as contas e `GET /admin/usuarios/{id}` mostra seus dados e os buracos registrados. `POST /auth/cadastro` inicia o cadastro com confirmação de e-mail; `PUT /admin/usuarios/{id}` altera nome e telefone de cidadãos; `DELETE /admin/usuarios/{id}` desativa a conta e revoga suas sessões, preservando ocorrências e histórico. A foto de perfil não é armazenada atualmente.
 
 ## Clusters regionais do mapa
 
@@ -104,7 +114,7 @@ Quando surge uma concentração de ocorrências novas numa região, a API avisa 
 
 **Como ativar**
 
-1. Aplique a migração: `python scripts/aplicar_sql.py sql/migracao_pavimentai_v12.sql` (cria `contatos_alerta` e `alertas_cluster`).
+1. Aplique a migração: `python scripts/aplicar_sql.py sql/migracao_pavimentai_v15.sql` (cria `contatos_alerta` e `alertas_cluster`).
 2. Configure o SMTP no `.env` (`SMTP_HOST`, `SMTP_PORTA`, `SMTP_USUARIO`, `SMTP_SENHA`, `SMTP_REMETENTE`). Sem `SMTP_HOST`, nada sai de verdade: o alerta é gravado como `simulado` e, com `AMBIENTE=dev`, o texto aparece no terminal da API.
 3. O gestor cadastra os e-mails da secretaria em `POST /gestao/alertas/contatos`. Cidade sem contato cadastrado não gera alerta.
 
@@ -130,7 +140,7 @@ Aviso em que **todos** os envios falharam não conta como "já avisado": a próx
 
 Limitações conhecidas: como no mapa, a grade pode separar pontos vizinhos que caem em lados opostos da borda de uma célula; o nível indica concentração de relatos, não risco real.
 
-Testes: `pytest tests/test_alertas_cluster.py tests/test_contrato_dia1.py` (mesmo banco de teste do `conftest.py`, com a migração v12 aplicada).
+Testes: `pytest tests/test_alertas_cluster.py tests/test_contrato_dia1.py` (mesmo banco de teste do `conftest.py`, com a migração v15 aplicada).
 
 ## Scripts Utilitários (`api/scripts/`)
 
