@@ -1,4 +1,4 @@
-/* PavimentAI - tema preto e amarelo com tipografia serifada nos títulos */
+/* PavimentAI - tema preto e amarelo com tipografia Source Sans 3 */
 :root{
   --preto:#1d1d1b;
   --preto-2:#2a2a26;
@@ -19,8 +19,7 @@
   --azul-claro:#dbe9f8;
   --cinza-claro:#e7e4dc;
   --sombra:0 6px 18px rgba(29,29,27,.07);
-  --serif:"DM Serif Display", Georgia, "Times New Roman", serif;
-  --sans:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --sans:"Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){ --creme:#1d1d1b; }
@@ -30,7 +29,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--creme);color:var(--texto);font:400 15px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
-h1,h2,h3,h4{font-family:var(--serif);font-weight:400;margin:0;letter-spacing:.2px}
+h1,h2,h3,h4{font-family:var(--sans);font-weight:400;margin:0;letter-spacing:.2px}
 p{margin:0}
 a{color:inherit}
 button,input,select,textarea{font:inherit;color:inherit}

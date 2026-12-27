@@ -196,6 +196,7 @@ async function renderRota() {
   const primeiro = caminho.split("/").filter(Boolean)[0] || "";
   const raiz = document.getElementById("app");
 
+  if (!primeiro && !sessao.logada) { raiz.replaceChildren(telaInicial()); window.scrollTo(0, 0); return; }
   if (ROTAS_ACESSO.includes(primeiro)) {
     if (sessao.logada) { location.hash = homeDo(sessao.papel); return; }
     raiz.replaceChildren(telaAcesso(primeiro, query));
@@ -574,7 +575,7 @@ async function iniciar() {
     catch (e) { sessao.sair(); }
   }
   if (sessao.logada) await carregarBase();
-  if (!location.hash || location.hash === "#") location.hash = sessao.logada ? homeDo(sessao.papel) : "#/entrar";
+  if (sessao.logada && (!location.hash || location.hash === "#")) location.hash = homeDo(sessao.papel);
   renderRota();
 }
 // os scripts estão no fim do body (executam de forma síncrona), então basta o DOM pronto

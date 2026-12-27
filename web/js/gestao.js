@@ -74,7 +74,7 @@ rota("gestao", ["gestor", "admin"], async () => {
       h("td", {}, statusBadge(o)))))));
 
   return {
-    titulo: "Dashboard",
+    titulo: "Olá, Gestor! 👋",
     sub: `Acompanhe e gerencie as ocorrências de infraestrutura urbana de ${nomeCidade(idAreaAtual())}.`,
     acoes: [h("a", { class: "btn btn-pri", href: "#/gestao/estatisticas", html: ic("chart", 18) + "<span>Ver relatório completo</span>" })],
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
@@ -458,3 +458,22 @@ rota("gestao/alertas", ["gestor", "admin"], async () => {
     ),
   };
 }, { titulo: "Alertas por E-mail" });
+
+// ---------------------------------------------------------------- visual da gestão
+// Carrega o gestao.css e marca as telas da gestão, sem alterar o index.html nem o app.js.
+(() => {
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "css/gestao.css";
+  document.head.append(css);
+
+  const raiz = document.getElementById("app");
+  new MutationObserver(() => {
+    const shell = raiz.querySelector(":scope > .shell");
+    if (!shell) return; // telas de acesso não têm .shell
+    const [area, pagina] = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+    if (area !== "gestao" && sessao.papel !== "gestor") return;
+    shell.classList.add("g-app", "g-" + (area === "gestao" ? pagina || "dash" : area));
+    if (area === "gestao" && (!pagina || pagina === "ocorrencias")) shell.classList.add("g-foto");
+  }).observe(raiz, { childList: true });
+})();

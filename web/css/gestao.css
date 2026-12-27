@@ -1,0 +1,68 @@
+/* Visual da gestão. Tudo começa com .g-app, então a tela de entrar não muda. */
+.g-app{--preto:#22211e;--amarelo:#f4c660;--card:#fbf5ea;background:#f7f0e4;color:#1d1d1b}
+.g-app .principal{background:#f7f0e4}
+.g-app .nav a{border-radius:9px;padding:13px 14px}
+.g-app .skyline{height:110px}
+.g-app .topo{min-height:66px}
+.g-app .hero{margin:0;border-radius:0 0 14px 14px;min-height:175px;padding:42px 28px 26px;background:linear-gradient(90deg,#22211e 25%,rgba(34,33,30,.75) 50%,rgba(34,33,30,.1)),url("../img/lp/cidade.jpg") right center/70% 100% no-repeat,#22211e}
+.g-app .hero::after{display:none}
+.g-app .hero .acao{position:absolute;right:24px;bottom:20px;margin:0}
+.g-app:not(.g-foto) .hero{background:radial-gradient(70% 90% at 30% 0,#f3e6cb,transparent 70%);color:#1d1d1b;min-height:0;padding:26px 26px 0}
+.g-app:not(.g-foto) .hero p{color:#3d3b35}
+.g-app:not(.g-foto) .hero .acao{top:26px;bottom:auto}
+.g-app .conteudo{gap:14px}
+.g-app .cartao,.g-app .tabela-w,.g-app .kpi{border:1px solid #eadfc8;border-radius:12px;box-shadow:0 3px 10px rgba(60,45,10,.09)}
+.g-app .cartao{padding:14px 16px}
+.g-app .cartao h3{font-size:18px}
+.g-app .btn{border-radius:10px}
+.g-app .filtros .entrada{border-radius:10px;background:var(--card)}
+.g-app .chip{border-radius:999px}
+.g-app .chip.ativo{background:var(--amarelo);border-color:var(--amarelo);color:#1d1d1b}
+
+/* indicadores */
+.g-app .kpi{align-items:center;text-align:center}
+.g-app .kpi .valor{font-size:26px}
+.g-app .kpi.escuro{background:#22211e}
+.g-app .kpi.amarelo{background:#f1c35f}
+.g-app .kpi.claro{background:#f8e8c6}
+.g-app .kpi.cinza{background:#bfbaad}
+.g-dash .kpi:nth-child(4),.g-ocorrencias .kpi:nth-child(4){background:#69675c;color:#fff}
+.g-dash .kpi:nth-child(4) .rotulo,.g-ocorrencias .kpi:nth-child(4) .rotulo{color:#fff}
+
+/* tabelas */
+.g-app table{width:100%;border-collapse:collapse}
+.g-app thead th{background:#22211e;color:#fff;text-align:left;padding:11px 12px;text-transform:none;font-size:13px}
+.g-app tbody td{padding:9px 12px;border-bottom:1px solid #eee4cf}
+.g-app tbody tr:hover{background:#fbedca}
+.g-app .badge::before{display:none}
+
+/* dashboard: três cartões em cima, recentes e indicadores embaixo */
+.g-dash .g-tudo{grid-template-columns:repeat(6,minmax(0,1fr))}
+.g-dash .g-tudo>*{grid-column:span 2;align-self:stretch}
+.g-dash .g-tudo>:nth-child(4){order:2}
+.g-dash .g-tudo>:nth-child(5){order:1;grid-column:span 4!important}
+
+/* detalhes, mapa e estatísticas */
+.g-ocorrencia .g-tudo{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.g-mapa .g-tudo{grid-template-columns:minmax(0,3fr) minmax(240px,1fr)}
+.g-mapa .mapa{height:600px;border:1px solid #e2d6bc}
+.g-estatisticas .g4 .kpi{display:grid;grid-template-columns:auto 1fr;column-gap:14px;text-align:left;justify-items:start}
+.g-estatisticas .g4 .kpi>span{grid-row:span 3;align-self:center}
+.g-estatisticas .grafico-barras{background:repeating-linear-gradient(transparent 0 54px,#eadfc8 54px 55px)}
+
+@media(max-width:1100px){
+.g-dash .g-tudo>*,.g-dash .g-tudo>:nth-child(5){grid-column:1/-1!important}
+}
+@media(max-width:900px){
+.g-app .hero{padding:24px 18px;border-radius:0 0 20px 20px;background-size:cover}
+.g-app .hero .acao,.g-app:not(.g-foto) .hero .acao{position:static;margin-top:14px}
+.g-app .hero .acao .btn{width:100%}
+.g-app .conteudo{padding-inline:12px;padding-bottom:90px}
+.g-app .g2,.g-app .g-tudo,.g-ocorrencia .g-tudo,.g-mapa .g-tudo{grid-template-columns:minmax(0,1fr)}
+.g-app .g4{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.g-dash .g4,.g-ocorrencias .g4{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+.g-dash .g4>.kpi,.g-ocorrencias .g4>.kpi{grid-column:span 2}
+.g-dash .g4>.kpi:nth-child(-n+2),.g-ocorrencias .g4>.kpi:nth-child(-n+2){grid-column:span 3}
+.g-mapa .mapa{height:420px}
+.g-app .filtros .entrada{flex:1 1 100%}
+}

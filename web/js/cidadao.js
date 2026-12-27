@@ -676,3 +676,126 @@ rota("notificacoes", ["cidadao"], async () => {
       h("p", { class: "ajuda" }, "As notificações são geradas a partir do andamento das suas ocorrências.")),
   };
 }, { titulo: "Notificações" });
+
+// ---------------------------------------------------------------- visual do cidadão
+// Carrega o cidadao.css e marca as telas do cidadão, sem alterar o index.html nem o app.js.
+(() => {
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "css/cidadao.css";
+  document.head.append(css);
+
+  const raiz = document.getElementById("app");
+  new MutationObserver(() => {
+    const shell = raiz.querySelector(":scope > .shell");
+    if (!shell || sessao.papel !== "cidadao") return; // telas de acesso não têm .shell
+    const pagina = location.hash.replace(/^#\/?/, "").split(/[\/?]/)[0] || "inicio";
+    shell.classList.add("c-app", "c-" + pagina);
+  }).observe(raiz, { childList: true });
+})();
+
+// ---------------------------------------------------------------- complementos do visual do cidadão
+(() => {
+  const raiz = document.getElementById("app");
+  const ler = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const gravar = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+  const chaveFoto = () => "pavimentai.foto." + (sessao.usuario.id_usuario || sessao.usuario.email);
+
+  // endereço a partir das coordenadas (OpenStreetMap), guardado no navegador
+  async function endereco(el, lat, lon) {
+    const chave = `pavimentai.end.${lat},${lon}`;
+    let texto = ler(chave);
+    if (!texto) {
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=pt-BR&lat=${lat}&lon=${lon}`);
+        const a = (await r.json()).address || {};
+        texto = [[a.road, a.house_number].filter(Boolean).join(", "), a.suburb || a.neighbourhood].filter(Boolean).join(" - ");
+        if (texto) gravar(chave, texto);
+      } catch (e) { return; } // sem resposta: ficam as coordenadas
+    }
+    if (texto) { el.textContent = texto; el.title = "Endereço aproximado © OpenStreetMap"; }
+  }
+
+  function pintarFoto(av) {
+    const foto = ler(chaveFoto());
+    if (!foto || av.dataset.foto === "1") return;
+    av.dataset.foto = "1";
+    av.textContent = "";
+    av.style.background = `url(${foto}) center/cover`;
+  }
+
+  function botaoFoto(av) {
+    const input = h("input", { type: "file", accept: "image/*", class: "sr", onchange: async (e) => {
+      try {
+        const img = await createImageBitmap(e.target.files[0]);
+        const lado = Math.min(img.width, img.height);
+        const c = document.createElement("canvas");
+        c.width = c.height = 256;
+        c.getContext("2d").drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, 256, 256);
+        if (!gravar(chaveFoto(), c.toDataURL("image/jpeg", 0.85))) throw new Error();
+        renderRota();
+      } catch (x) { toast("Não foi possível usar essa imagem."); }
+    } });
+    av.after(h("label", { class: "c-camera", title: "Trocar foto", html: ic("camera", 18) }, input));
+  }
+
+  function paginar(lista) {
+    const itens = [...lista.querySelectorAll(":scope > .item")];
+    if (!itens.length || itens.every((i) => i.dataset.pg)) return;
+    itens.forEach((i) => { i.dataset.pg = "1"; });
+    lista.parentElement.querySelector(".c-paginas")?.remove();
+    const total = Math.ceil(itens.length / 4);
+    if (total < 2) return;
+    const nav = h("nav", { class: "c-paginas", "aria-label": "Páginas" });
+    const ir = (p) => {
+      itens.forEach((it, i) => { it.hidden = Math.floor(i / 4) !== p; });
+      nav.replaceChildren(...Array.from({ length: total }, (_, n) =>
+        h("button", { class: "chip" + (n === p ? " ativo" : ""), type: "button", onclick: () => ir(n) }, String(n + 1))));
+    };
+    ir(0);
+    lista.after(nav);
+  }
+
+  new MutationObserver(() => {
+    const shell = raiz.querySelector(":scope > .shell.c-app");
+    if (!shell) return;
+
+    const cidade = shell.querySelector(".topo .cidade");
+    if (cidade && !cidade.querySelector("img") && /Ribeirão Pires/i.test(cidade.textContent)) {
+      cidade.prepend(h("img", { src: "img/lp/brasao.jpg", alt: "", class: "c-brasao" }));
+    }
+    shell.querySelectorAll(".topo .avatar").forEach(pintarFoto);
+
+    shell.querySelectorAll('input[name="tipo"]').forEach((i) => {
+      const capa = i.nextElementSibling;
+      if (!capa || capa.dataset.capa || !["buraco", "acessibilidade"].includes(i.value)) return;
+      capa.dataset.capa = "1";
+      capa.style.background = `url(img/lp/tipo-${i.value}.jpg) center/cover`;
+      capa.replaceChildren();
+    });
+
+    if (shell.classList.contains("c-ocorrencia")) {
+      shell.querySelectorAll(".conteudo .linha > span").forEach((s) => {
+        const m = !s.dataset.end && s.textContent.match(/^(-?\d+\.\d+), (-?\d+\.\d+)$/);
+        if (m) { s.dataset.end = "1"; endereco(s, m[1], m[2]); }
+      });
+    }
+
+    if (shell.classList.contains("c-perfil")) {
+      const av = shell.querySelector(".conteudo .avatar");
+      if (av && !av.dataset.botao) { av.dataset.botao = "1"; pintarFoto(av); botaoFoto(av); }
+    }
+
+    const lista = shell.classList.contains("c-notificacoes") && shell.querySelector(".conteudo .lista");
+    if (lista) paginar(lista);
+
+    // no celular, os filtros do mapa abrem em um painel na parte de baixo
+    const filtros = shell.classList.contains("c-mapa") && shell.querySelector(".conteudo .filtros");
+    if (filtros && !filtros.dataset.painel) {
+      filtros.dataset.painel = "1";
+      const alternar = () => filtros.classList.toggle("aberto");
+      filtros.before(h("button", { class: "btn btn-pri c-filtrar", type: "button", onclick: alternar, html: ic("layers", 18) + "<span>Filtros</span>" }));
+      filtros.append(h("button", { class: "btn btn-sec c-fechar", type: "button", onclick: alternar }, "Fechar"));
+    }
+  }).observe(raiz, { childList: true, subtree: true });
+})();

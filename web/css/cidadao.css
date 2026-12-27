@@ -1,0 +1,92 @@
+/* Visual do cidadão. Tudo começa com .c-app, então a tela de entrar não muda. */
+.c-app{--preto:#1c201f;--amarelo:#f8c95c;--card:#fbf3e6;background:#f8efe1;color:#171717}
+.c-app .principal{background:#f8efe1}
+.c-app .nav a{border-radius:9px;padding:13px 14px}
+.c-app .skyline{height:110px}
+.c-app .topo{min-height:66px}
+.c-app .hero{margin:0 6px;border-radius:14px;min-height:140px;padding:30px 30px 22px;background:linear-gradient(90deg,#1c2427 22%,rgba(28,36,39,.75) 45%,rgba(28,36,39,0) 70%),url("../img/lp/cidadao-banner.jpg") right center/68% 100% no-repeat,#1c2427}
+.c-app .hero::after{display:none}
+.c-app .conteudo{gap:14px}
+.c-app .cartao,.c-app .item,.c-app .kpi,.c-app .tabela-w{border:1px solid #ecdfc4;border-radius:14px;box-shadow:0 3px 10px rgba(60,45,10,.08)}
+.c-app .btn{border-radius:999px}
+.c-app .chip{border-color:#e8dbc0;box-shadow:0 2px 6px rgba(60,45,10,.07);padding:11px 20px}
+.c-app .chip.ativo{background:var(--amarelo);border-color:var(--amarelo)}
+.c-app .filtros .entrada{border-radius:999px;background:var(--card)}
+
+/* início */
+.c-inicio .hero{min-height:310px;padding:52px 30px 26px;background:linear-gradient(90deg,#20211f 25%,rgba(32,33,31,.7) 50%,rgba(32,33,31,0) 75%),url("../img/lp/cidadao-inicio.jpg") right center/66% 100% no-repeat,#20211f}
+.c-inicio .hero h1::after{content:" 👋"}
+.c-inicio .hero p{font-size:18px;max-width:360px}
+.c-inicio .hero .btn{padding:17px 30px;font-size:17px;border-radius:18px}
+.c-inicio .kpi{align-items:center;text-align:center;padding:20px 12px}
+.c-inicio .kpi .valor{font-size:32px}
+.c-inicio .g4>.kpi:nth-child(1){background:#2c2c29;color:#fff}
+.c-inicio .g4>.kpi:nth-child(2){background:#f4c45a}
+.c-inicio .g4>.kpi:nth-child(3){background:#f8e7c4}
+.c-inicio .g4>.kpi:nth-child(4){background:#8a877b;color:#fff}
+.c-inicio .g4>.kpi .rotulo{color:inherit}
+.c-inicio .cartao-amarelo{background:#f8e7c4;font-size:17px}
+.c-inicio .item{border:0;border-bottom:1px solid #ecdfc4;border-radius:0;box-shadow:none;background:transparent}
+
+/* registrar */
+.c-registrar .passo{flex:none;min-width:96px}
+.c-registrar .passo-linha{background:#cfc6b2}
+.c-registrar .passo .n{background:#aaa79d;border-color:#aaa79d;color:#fff}
+.c-registrar .passo.ativo .n{background:var(--amarelo);border-color:var(--amarelo);color:#1c201f}
+.c-registrar .passo.feito .n{background:#5b9a45;border-color:#5b9a45}
+.c-registrar label.cartao{text-align:center;border-width:2px}
+.c-registrar label.cartao:has(input:checked){border-color:#e3a921;background:#fdf0cf}
+.c-registrar .opcao{background:var(--card);border-radius:12px}
+.c-registrar .opcao:has(input:checked){background:#fbe5ac;border-color:#e3a921}
+
+/* notificações */
+.c-notificacoes .lista{gap:12px}
+.c-notificacoes .item{padding:20px 22px}
+.c-notificacoes .ico-redondo{width:66px;height:66px}
+.c-notificacoes .item .titulo{font-family:var(--serif);font-weight:400;font-size:20px}
+.c-notificacoes .item .sub{color:#242424;font-size:15px}
+
+/* perfil */
+.c-perfil .cartao{padding:22px 24px}
+.c-perfil .avatar{width:110px!important;height:110px!important;font-size:34px!important;border:4px solid #fff}
+.c-perfil .cartao-amarelo-claro{background:#f8e7c4}
+.c-perfil .btn-perigo{background:transparent;border-color:#c0392b;color:#b02a1e}
+.c-perfil .switch input:checked + span{background:#f0b429}
+
+/* mapa e acompanhamento */
+.c-mapa .g-tudo{grid-template-columns:minmax(0,3fr) minmax(250px,1fr)}
+.c-mapa .mapa{height:580px;border:1px solid #e2d4b4}
+.c-mapa .legenda{background:#fbf3e6}
+.c-ocorrencia .cartao-escuro{background:var(--card);color:#171717}
+.c-ocorrencia .cartao-escuro .ajuda{color:#55524a}
+.c-ocorrencia .linha-tempo .bola.ok{background:#f2b51f;border-color:#f2b51f}
+.c-ocorrencia .linha-tempo .bola.on{background:#1c201f;border:4px solid #f2b51f}
+.c-ocorrencia .linha-tempo .ev::before{background:#e8c46a}
+
+@media(max-width:900px){
+.c-app .hero,.c-inicio .hero{margin:0;border-radius:0 0 18px 18px;background-size:cover;padding:28px 18px 22px}
+.c-inicio .hero{min-height:270px}
+.c-inicio .hero .btn{width:100%}
+.c-app .conteudo{padding-inline:12px;padding-bottom:90px}
+.c-app .g-tudo,.c-mapa .g-tudo{grid-template-columns:minmax(0,1fr)}
+.c-app .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.c-registrar .passo{min-width:64px;font-size:11px}
+.c-registrar .g2{grid-template-columns:minmax(0,1fr)}
+.c-mapa .mapa{height:420px}
+.c-notificacoes .item{padding:14px;align-items:flex-start}
+.c-notificacoes .ico-redondo{width:44px;height:44px}
+.c-notificacoes .item>.tag{display:none}
+}
+
+/* complementos */
+.c-brasao{width:34px;height:36px;object-fit:contain;border-radius:6px}
+.c-perfil .avatar+.c-camera{align-self:flex-end;margin-left:-44px;width:38px;height:38px;border-radius:50%;background:var(--amarelo);display:grid;place-items:center;cursor:pointer;z-index:1}
+.c-camera:focus-within{outline:3px solid #1c201f}
+.c-paginas{display:flex;justify-content:center;gap:10px}
+.c-filtrar,.c-fechar{display:none}
+@media(max-width:900px){
+.c-mapa .c-filtrar{display:inline-flex;align-self:flex-start}
+.c-mapa .filtros{display:none}
+.c-mapa .filtros.aberto{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:1200;max-height:75vh;overflow:auto;padding:20px 16px calc(24px + env(safe-area-inset-bottom,0px));background:#fbf3e6;border-radius:20px 20px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.25)}
+.c-mapa .filtros.aberto .chip,.c-mapa .filtros.aberto .c-fechar{display:inline-flex;flex:1 1 40%;justify-content:center}
+}

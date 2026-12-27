@@ -1,0 +1,87 @@
+/* Página inicial do PavimentAI. Tudo é limitado a .lp para não afetar a tela de entrar. */
+.lp{min-height:100vh;--escuro:#1f1e1b;--card:#2c2a26;--ouro:#f0c45c;--creme:#f5ead2;--claro:#fbf4e4;margin:0;background:var(--creme);color:var(--escuro);font:15px/1.55 "Source Sans 3",system-ui,sans-serif}
+.lp *{box-sizing:border-box}
+.lp img{max-width:100%;display:block}
+.lp a{color:inherit;text-decoration:none}
+.lp a:focus-visible{outline:3px solid var(--ouro);outline-offset:3px}
+.lp h1,.lp h2,.lp h3,.lp p{margin:0 0 14px}
+.lp h1,.lp h2,.lp h3{font-family:"Source Sans 3",system-ui,sans-serif;font-weight:700}
+.lp h1{font-size:clamp(2.1rem,4.6vw,3.4rem);line-height:1.12;font-weight:500!important;letter-spacing:-.02em}
+.lp h1 strong{display:block;color:var(--ouro)}
+.lp h2{font-size:1.65rem;line-height:1.2;letter-spacing:-.01em}
+.lp .lp-wrap{max-width:1140px;margin:auto;padding:0 24px}
+.lp .lp-escuro{background:var(--escuro);color:#fff}
+.lp .lp-btn{display:inline-block;padding:11px 22px;border-radius:30px;background:var(--ouro);color:var(--escuro);font-weight:600;font-size:.9rem}
+.lp .lp-btn:hover{filter:brightness(1.08)}
+.lp .lp-btn.lp-borda{background:none;color:#fff;border:1px solid #6d685d;margin-left:10px}
+
+.lp header .lp-wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:14px;flex-wrap:wrap}
+.lp .lp-marca{display:flex;align-items:center;gap:8px;font-size:1.35rem;font-weight:700}
+.lp .lp-marca img{width:52px}
+.lp .lp-marca b{color:var(--ouro)}
+.lp nav{display:flex;gap:34px;font-size:.88rem;flex-wrap:wrap}
+.lp nav a{padding:4px 0;border-bottom:2px solid transparent}
+.lp nav a:hover{border-color:var(--ouro)}
+
+.lp .lp-hero{display:grid;grid-template-columns:44% 56%;align-items:center;max-width:1280px;margin:auto}
+.lp .lp-hero>div{padding:30px 0 60px 40px;position:relative;z-index:1}
+.lp .lp-hero p{max-width:430px}
+.lp .lp-hero>img{width:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 18%);mask-image:linear-gradient(90deg,transparent,#000 18%)}
+
+.lp .lp-numeros{display:grid;grid-template-columns:repeat(4,1fr);margin-top:-30px;position:relative;z-index:2;background:var(--card);color:#fff;border-radius:18px;padding:18px 0}
+.lp .lp-numeros div{padding:0 30px;border-left:1px solid #55514a}
+.lp .lp-numeros div:first-child{border:0}
+.lp .lp-numeros b{display:block;font-size:1.5rem}
+
+.lp section{scroll-margin-top:16px}
+.lp .lp-bloco{padding-block:48px}
+.lp .lp-titulo::before{content:"";display:block;width:46px;height:3px;background:var(--ouro);margin-bottom:12px}
+
+.lp .lp-processo{display:grid;grid-template-columns:1fr 2fr;gap:32px;align-items:center}
+.lp .lp-passos{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;list-style:none;margin:0;padding:0;counter-reset:p}
+.lp .lp-passos li{counter-increment:p;position:relative;background:var(--claro);border-radius:12px;padding:12px;font-weight:600;font-size:.88rem;display:flex;flex-direction:column;gap:8px}
+.lp .lp-passos li::before{content:counter(p);width:25px;height:25px;border-radius:50%;background:var(--escuro);color:#fff;display:grid;place-items:center}
+.lp .lp-passos li+li::after{content:"➜";position:absolute;left:-23px;top:55%;color:#d9a62e}
+.lp .lp-passos img{width:100%;height:96px;object-fit:contain;margin-top:auto;mix-blend-mode:multiply}
+
+.lp .lp-hardware{display:grid;grid-template-columns:1fr 2fr;gap:32px;align-items:center;padding-block:32px}
+.lp .lp-hardware img{width:100%;border-radius:14px}
+
+.lp .lp-acesso{display:grid;grid-template-columns:1fr 1.15fr .85fr;gap:36px;align-items:center}
+.lp .lp-acesso>img{width:100%;border-radius:28px}
+.lp .lp-denuncia{text-align:center;border-left:2px solid var(--ouro);padding-left:30px}
+.lp .lp-icone{width:56px;height:56px;border-radius:50%;background:var(--ouro);display:grid;place-items:center;font-size:2rem;margin:0 auto 12px}
+
+.lp .lp-impacto{display:grid;grid-template-columns:2.6fr 1fr;gap:28px;align-items:center;padding-block:10px 40px}
+.lp .lp-painel{display:grid;grid-template-columns:2fr 1fr;gap:16px;border-radius:18px;padding:12px}
+.lp .lp-painel>img{width:100%;height:100%;object-fit:cover;border-radius:12px}
+.lp .lp-painel dl{margin:0;font-size:.85rem}
+.lp .lp-painel dt{color:#bdb6a6;margin-top:10px}
+.lp .lp-painel dd{margin:0}
+.lp .lp-alta{display:inline-block;background:var(--ouro);color:var(--escuro);border-radius:20px;padding:4px 12px;font-weight:700;margin-top:12px}
+.lp .lp-grafico{display:flex;align-items:flex-end;gap:8px;height:80px;margin-top:8px}
+.lp .lp-grafico i{flex:1;height:var(--h);background:var(--ouro);border-radius:3px 3px 0 0}
+.lp .lp-lista{list-style:none;padding:0}
+.lp .lp-lista li::before{content:"✔";margin-right:8px;color:#a67a0e}
+
+.lp .lp-equipe{display:grid;grid-template-columns:1.2fr repeat(3,1fr) 1.5fr;gap:18px;align-items:stretch;padding-block:28px}
+.lp .lp-pessoa{background:var(--claro);border-radius:12px;padding:16px 8px;text-align:center;font-weight:600;font-size:.85rem}
+.lp .lp-pessoa::before,.lp .lp-orient span::before{content:"";display:block;width:52px;height:52px;margin:0 auto 10px;border-radius:50%;background:radial-gradient(circle at 50% 36%,#33312c 0 10px,transparent 11px),radial-gradient(ellipse at 50% 100%,#33312c 0 21px,transparent 22px) #d8d0bd}
+.lp .lp-orient{background:var(--claro);border-radius:12px;padding:12px;text-align:center;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:.78rem}
+.lp .lp-orient b{grid-column:1/-1}
+
+.lp footer .lp-wrap{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:18px;padding-block:22px}
+.lp footer .lp-base{border-top:2px solid var(--ouro);font-size:.8rem}
+
+@media(max-width:900px){
+.lp .lp-hero,.lp .lp-processo,.lp .lp-hardware,.lp .lp-acesso,.lp .lp-impacto,.lp .lp-painel{grid-template-columns:1fr}
+.lp .lp-hero>div{padding:24px}
+.lp .lp-hero>img{-webkit-mask-image:none;mask-image:none}
+.lp .lp-numeros,.lp .lp-passos{grid-template-columns:1fr 1fr}
+.lp .lp-numeros{margin:0 12px;gap:16px 0}
+.lp .lp-numeros div{padding:0 16px}
+.lp .lp-passos li+li::after{display:none}
+.lp .lp-denuncia{border:0;padding:0}
+.lp .lp-equipe{grid-template-columns:1fr}
+}
+@media(max-width:480px){.lp .lp-btn.lp-borda{margin:10px 0 0}}
