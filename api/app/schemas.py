@@ -4,6 +4,23 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator, model_validator
 
+def normalizar_telefone(v: str) -> str:
+    """Deixa só DDD + celular (11 dígitos), sem o 55 do país.
+
+    Assim o mesmo número digitado de jeitos diferentes vira sempre o mesmo valor,
+    e a restrição UNIQUE do banco passa a barrar duplicatas de verdade.
+    """
+    d = re.sub(r"\D", "", v)
+    if d.startswith("55") and len(d) in (12, 13):
+        d = d[2:]
+    if len(d) != 11:
+        raise ValueError("telefone inválido: informe o celular com DDD, ex.: (11) 97448-5555")
+    if int(d[:2]) < 11:
+        raise ValueError("DDD inválido")
+    if d[2] != "9":
+        raise ValueError("celular precisa ter 9 depois do DDD, ex.: (11) 97448-5555")
+    return d
+
 Gravidade = Literal["leve", "moderado", "grave"]
 StatusOcorrencia = Literal["aberta", "resolvida", "descartada", "duplicada"]
 MotivoSinalizacao = Literal[
@@ -39,10 +56,7 @@ class CadastroIn(BaseModel):
     @field_validator("telefone")
     @classmethod
     def so_digitos(cls, v: str) -> str:
-        digitos = re.sub(r"\D", "", v)
-        if not 10 <= len(digitos) <= 13:
-            raise ValueError("telefone inválido (use DDD + número)")
-        return digitos
+        return normalizar_telefone(v)
 
 
 class ResidenciaIn(BaseModel):
@@ -73,10 +87,7 @@ class AtualizarPerfilIn(BaseModel):
     def so_digitos(cls, v: str | None) -> str | None:
         if v is None:
             return None
-        digitos = re.sub(r"\D", "", v)
-        if not 10 <= len(digitos) <= 13:
-            raise ValueError("telefone inválido (use DDD + número)")
-        return digitos
+        return normalizar_telefone(v)
 
     @model_validator(mode="after")
     def pelo_menos_um(self):
@@ -490,3 +501,4 @@ class PaginaNotificacoes(BaseModel):
 
 class MarcadasOut(BaseModel):
     marcadas: int
+    

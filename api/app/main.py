@@ -87,11 +87,11 @@ if settings.web_dir.is_dir():
     @app.get("/", include_in_schema=False)
     @app.get("/index.html", include_in_schema=False)
     def pagina_inicial():
-        return FileResponse(diretorio_projeto / "index.html")
+        return FileResponse(settings.web_dir / "index.html")
 
     @app.get("/mapa.html", include_in_schema=False)
     def pagina_mapa():
-        return FileResponse(diretorio_projeto / "mapa.html")
+        return FileResponse(settings.web_dir / "mapa.html")
 
     @app.get("/web", include_in_schema=False)
     @app.get("/web/", include_in_schema=False)
@@ -104,3 +104,6 @@ if settings.web_dir.is_dir():
         name="assets",
     )
     app.mount("/web", StaticFiles(directory=settings.web_dir, html=True), name="web")
+    
+    for pasta in ("css", "js", "img"):
+        app.mount(f"/{pasta}", StaticFiles(directory=settings.web_dir / pasta), name=pasta)

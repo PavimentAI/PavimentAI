@@ -100,8 +100,15 @@ def cadastro(request: Request, dados: CadastroIn, tarefas: BackgroundTasks, conn
             """,
             (dados.nome, dados.email, dados.telefone, gerar_hash_senha(dados.senha)),
         ).fetchone()
-    except psycopg.errors.UniqueViolation:
-        raise HTTPException(409, "E-mail ou telefone já cadastrado")
+    except psycopg.errors.UniqueViolation as exc:
+        # Diz exatamente qual dado já existe (e-mail ou telefone)
+        restricao = exc.diag.constraint_name or ""
+        if "telefone" in restricao:
+            raise HTTPException(409, "Este telefone já está cadastrado em outra conta.")
+        raise HTTPException(
+            409,
+            "Este e-mail já está cadastrado. Entre na conta ou use \"Esqueci minha senha\".",
+        )
 
     auditoria.registrar(conn, "cadastro", u["id_usuario"], "usuarios", u["id_usuario"])
     _criar_codigo_email(conn, tarefas, u["id_usuario"], u["nome"], u["email"])
@@ -536,3 +543,5 @@ def redefinir_senha(dados: RedefinirSenhaIn, conn=Depends(get_conn)):
     _revogar_sessoes(conn, u["id_usuario"])
     auditoria.registrar(conn, "senha_redefinida", u["id_usuario"], "usuarios", u["id_usuario"])
     return {"mensagem": "Senha alterada. Entre com a senha nova."}
+
+

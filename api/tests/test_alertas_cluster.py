@@ -1,6 +1,6 @@
-"""Testes dos alertas automáticos de cluster (migração v15 + notificacoes.py + /gestao/alertas).
+"""Testes dos alertas automáticos de cluster (migração v12 + notificacoes.py + /gestao/alertas).
 
-Precisam do banco de teste com a migração v15 aplicada (veja tests/conftest.py).
+Precisam do banco de teste com a migração v12 aplicada (veja tests/conftest.py).
 As regras que não dependem de banco (decidir_motivo, texto do e-mail) rodam sempre.
 """
 import asyncio
@@ -147,8 +147,8 @@ def mundo(admin_conn, client_api):
     def usuario(nome, papel, area_gestao=None):
         return c.execute(
             """INSERT INTO usuarios (nome, email, telefone, hash_senha, papel, status_conta,
-                                     email_verificado, id_area_gestao)
-               VALUES (%s, %s, %s, %s, %s, 'ativa', true, %s) RETURNING id_usuario""",
+                                     email_verificado, email_verificado_em, id_area_gestao)
+               VALUES (%s, %s, %s, %s, %s, 'ativa', true, now(), %s) RETURNING id_usuario""",
             (nome, f"{nome}@teste.com", f"119{abs(hash(nome)) % 10**8:08d}", gerar_hash_senha(SENHA), papel, area_gestao),
         ).fetchone()[0]
 
@@ -179,8 +179,8 @@ def _inserir(mundo, n, *, area="a1", tipo="acessibilidade", categoria="piso_tati
     for i in range(n):
         mundo["conn"].execute(
             """INSERT INTO ocorrencias (tipo, categoria, latitude, longitude, status, id_usuario_criador,
-                                        id_area, criado_em, situacao_ia)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, now() - make_interval(hours => %s), %s)""",
+                                        id_area, criado_em, situacao_ia, canal_registro)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, now() - make_interval(hours => %s), %s, 'app_cidadao')""",
             (tipo, categoria, ponto[0] + (tirar + i) * 0.00002, ponto[1], status, mundo["ana"],
              mundo[area], horas_atras, situacao_ia),
         )

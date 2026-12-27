@@ -302,7 +302,9 @@ function telaEntrar() {
     }
   }, erro);
   return cartaoAcesso("Entrar", "Acesse sua conta para acompanhar a zeladoria da cidade.", form,
-    h("span", {}, "Ainda não tem conta? ", h("a", { href: "#/cadastro" }, "Cadastre-se")),
+    h("div", {},
+      h("a", { href: "#/esqueci" }, "Esqueci minha senha"),
+      h("p", {}, "Ainda não tem conta? ", h("a", { href: "#/cadastro" }, "Cadastre-se"))),
   );
 }
 
@@ -317,7 +319,7 @@ function telaCadastro() {
     botaoEnvio("Criar conta"));
   ligarEnvio(form, async (fd) => {
     const email = String(fd.get("email")).trim().toLowerCase();
-    await api("POST", "/cadastro", {
+    await api("POST", "/auth/cadastro", {
       corpo: {
         nome: fd.get("nome"),
         email,

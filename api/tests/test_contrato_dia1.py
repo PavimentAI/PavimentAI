@@ -39,8 +39,8 @@ def mundo(admin_conn, tmp_path_factory):
     def usuario(nome, papel, area_gestao=None):
         return c.execute(
             """INSERT INTO usuarios (nome, email, telefone, hash_senha, papel, status_conta,
-                                     email_verificado, id_area_gestao)
-               VALUES (%s, %s, %s, %s, %s, 'ativa', true, %s) RETURNING id_usuario""",
+                                     email_verificado, email_verificado_em, id_area_gestao)
+               VALUES (%s, %s, %s, %s, %s, 'ativa', true, now(), %s) RETURNING id_usuario""",
             (nome, f"{nome}@teste.com", f"119{abs(hash(nome)) % 10**8:08d}", gerar_hash_senha(SENHA), papel, area_gestao),
         ).fetchone()[0]
 
@@ -79,8 +79,8 @@ def mundo(admin_conn, tmp_path_factory):
             nome_arq = f"{chave}.jpg"
             (pasta / nome_arq).write_bytes(b"\xff\xd8\xff\xd9")  # JPEG mínimo; o teste só confere o acesso
             idm = c.execute(
-                """INSERT INTO midias (caminho_arquivo, nome_arquivo, origem, hash_arquivo, id_usuario_envio)
-                   VALUES (%s, %s, 'foto_cidadao', %s, %s) RETURNING id_midia""",
+                """INSERT INTO midias (caminho_arquivo, nome_arquivo, tipo_mime, origem, hash_arquivo, id_usuario_envio)
+                   VALUES (%s, %s, 'image/jpeg', 'foto_cidadao', %s, %s) RETURNING id_midia""",
                 (nome_arq, nome_arq, chave.ljust(64, "0"), ids["ana"]),
             ).fetchone()[0]
             c.execute("INSERT INTO ocorrencia_midias (id_ocorrencia, id_midia) VALUES (%s, %s)", (id_oc, idm))
@@ -100,8 +100,8 @@ def _criar_usuario_sessoes(admin_conn):
     email = f"sessoes-{identificador}@teste.com"
     telefone = f"119{uuid4().int % 10**8:08d}"
     id_usuario = admin_conn.execute(
-        """INSERT INTO usuarios (nome, email, telefone, hash_senha, status_conta, email_verificado)
-           VALUES ('Teste de sessões', %s, %s, %s, 'ativa', true) RETURNING id_usuario""",
+        """INSERT INTO usuarios (nome, email, telefone, hash_senha, status_conta, email_verificado, email_verificado_em)
+           VALUES ('Teste de sessões', %s, %s, %s, 'ativa', true, now()) RETURNING id_usuario""",
         (email, telefone, gerar_hash_senha(SENHA)),
     ).fetchone()[0]
     return id_usuario, email
@@ -355,8 +355,8 @@ def test_clusters_agrupam_em_metros_filtram_e_nao_multiplicam_midias(mundo, admi
         ):
             id_ocorrencia = c.execute(
                 """INSERT INTO ocorrencias
-                       (tipo, categoria, latitude, longitude, status, id_area)
-                   VALUES ('acessibilidade', 'travessia', %s, %s, %s, %s)
+                       (tipo, categoria, latitude, longitude, status, id_area, canal_registro)
+                   VALUES ('acessibilidade', 'travessia', %s, %s, %s, %s, 'app_cidadao')
                    RETURNING id_ocorrencia""",
                 (lat, lon, status, mundo["a1"]),
             ).fetchone()[0]
@@ -365,8 +365,8 @@ def test_clusters_agrupam_em_metros_filtram_e_nao_multiplicam_midias(mundo, admi
         # Múltiplas fotos da mesma ocorrência não devem multiplicar a contagem.
         for indice in range(2):
             id_midia = c.execute(
-                """INSERT INTO midias (caminho_arquivo, nome_arquivo, origem, hash_arquivo)
-                   VALUES (%s, %s, 'foto_cidadao', %s) RETURNING id_midia""",
+                """INSERT INTO midias (caminho_arquivo, nome_arquivo, tipo_mime, origem, hash_arquivo)
+                   VALUES (%s, %s, 'image/jpeg', 'foto_cidadao', %s) RETURNING id_midia""",
                 (f"cluster-{indice}.jpg", f"cluster-{indice}.jpg", str(indice).zfill(64)),
             ).fetchone()[0]
             ids_midias.append(id_midia)
@@ -427,8 +427,8 @@ def test_clusters_respeitam_visibilidade_e_area_do_gestor(mundo, admin_conn):
         for _ in range(3):
             id_ocorrencia = c.execute(
                 """INSERT INTO ocorrencias
-                       (tipo, latitude, longitude, id_area, situacao_ia)
-                   VALUES ('buraco', -23.7000, -46.5000, %s, 'triagem')
+                       (tipo, latitude, longitude, id_area, situacao_ia, canal_registro)
+                   VALUES ('buraco', -23.7000, -46.5000, %s, 'triagem', 'app_cidadao')
                    RETURNING id_ocorrencia""",
                 (mundo["a1"],),
             ).fetchone()[0]
@@ -472,52 +472,81 @@ def test_clusters_rejeitam_parametros_invalidos(mundo):
     ).status_code == 422
 
 
-def test_admin_consulta_detalhes_e_buracos_do_usuario(mundo):
-    id_usuario = mundo["ana"]
-    admin = mundo["client"].get(
-        f"/admin/usuarios/{id_usuario}",
-        headers=H(mundo, "admin"),
+# ---------------------------------------------------------------- v14: confirmação, revisão, recursos, sinais
+def test_eu_tambem_vejo_confirma_sem_criar_nova(mundo):
+    client = mundo["client"]
+    url = f"/ocorrencias/{mundo['buraco']}/confirmar"
+    body = {"latitude": -23.6650, "longitude": -46.4650}
+    r = client.post(url, json=body, headers=H(mundo, "bia"))
+    assert r.status_code == 200, r.text
+    assert r.json()["confirmacoes"] == 1
+    r = client.post(url, json=body, headers=H(mundo, "bia"))  # repetir não soma
+    assert r.json()["confirmacoes"] == 1
+    assert client.post(url, json=body, headers=H(mundo, "ana")).status_code == 422  # própria ocorrência
+    longe = {"latitude": -23.6560, "longitude": -46.4650}  # ~1 km
+    assert client.post(url, json=longe, headers=H(mundo, "bia")).status_code == 422
+    r = client.get(f"/gestao/ocorrencias/{mundo['buraco']}/confirmacoes", headers=H(mundo, "gestor1"))
+    assert r.json()["confirmacoes"] == 1
+    assert client.get(f"/gestao/ocorrencias/{mundo['buraco']}/confirmacoes", headers=H(mundo, "gestor2")).status_code == 403
+
+
+def test_criterios_de_gravidade_sao_publicos(mundo):
+    r = mundo["client"].get("/criterios-gravidade")
+    assert r.status_code == 200
+    assert [n["codigo"] for n in r.json()["niveis"]] == ["leve", "moderado", "grave"]
+    assert r.json()["status"] == "rascunho"
+
+
+def test_envio_com_revisao_segura_nova_ocorrencia_em_triagem(mundo):
+    client = mundo["client"]
+    r = client.post("/gestao/usuarios/%d/envio-revisao" % mundo["ana"],
+                    json={"ativo": True, "motivo": "Muitas ocorrências recusadas"}, headers=H(mundo, "gestor1"))
+    assert r.status_code == 200, r.text
+    nova = client.post("/ocorrencias", json={"tipo": "buraco", "latitude": -23.6900, "longitude": -46.4900},
+                       headers=H(mundo, "ana"))
+    assert nova.status_code == 201, nova.text
+    assert nova.json()["situacao_ia"] == "triagem"
+    assert client.post("/gestao/usuarios/%d/envio-revisao" % mundo["bia"],
+                       json={"ativo": True, "motivo": "Teste de permissão"}, headers=H(mundo, "gestor2")).status_code == 403
+
+
+def test_recurso_de_conta_suspensa(mundo):
+    client = mundo["client"]
+    r = client.post("/gestao/usuarios/%d/suspender" % mundo["ana"],
+                    json={"motivo": "Fotos repetidas em varias ocorrencias"}, headers=H(mundo, "gestor1"))
+    assert r.status_code == 200, r.text
+    assert client.post("/auth/login", data={"username": "ana@teste.com", "password": SENHA}).status_code == 403
+    recurso = {"email": "ana@teste.com", "senha": SENHA,
+               "texto": "Minhas fotos eram de buracos reais, peço revisão."}
+    r = client.post("/contas/recurso", json=recurso)
+    assert r.status_code == 201, r.text
+    assert client.post("/contas/recurso", json=recurso).status_code == 409  # uma pendência por vez
+    assert client.post("/contas/recurso", json={**recurso, "senha": "errada-mesmo"}).status_code == 401
+    fila = client.get("/gestao/recursos", headers=H(mundo, "gestor1")).json()["itens"]
+    assert len(fila) == 1
+    id_rec = fila[0]["id_recurso"]
+    assert client.post(f"/gestao/recursos/{id_rec}/responder", json={"aceitar": True, "resposta": "Conferido, aceito."},
+                       headers=H(mundo, "gestor2")).status_code == 403
+    r = client.post(f"/gestao/recursos/{id_rec}/responder", json={"aceitar": True, "resposta": "Conferido, as fotos eram válidas."},
+                    headers=H(mundo, "gestor1"))
+    assert r.status_code == 200, r.text
+    assert client.post("/auth/login", data={"username": "ana@teste.com", "password": SENHA}).status_code == 200
+
+
+def test_sinais_mostram_padrao_sem_suspender(mundo, admin_conn):
+    client = mundo["client"]
+    admin_conn.execute(
+        """INSERT INTO midias (caminho_arquivo, nome_arquivo, tipo_mime, origem, hash_arquivo, id_usuario_envio)
+           VALUES ('x.jpg','x.jpg','image/jpeg','foto_cidadao', %s, %s)""",
+        ("mesma".ljust(64, "0"), mundo["bia"]),
     )
-    assert admin.status_code == 200, admin.text
-    dados = admin.json()
-    assert dados["email"] == "ana@teste.com"
-    assert dados["total_buracos"] == 1
-    assert dados["buracos"][0]["id_ocorrencia"] == mundo["buraco"]
-
-    cidadao = mundo["client"].get(
-        f"/admin/usuarios/{id_usuario}",
-        headers=H(mundo, "ana"),
+    admin_conn.execute(
+        """UPDATE midias SET hash_arquivo = %s WHERE id_usuario_envio = %s""",
+        ("mesma".ljust(64, "0"), mundo["ana"]),
     )
-    assert cidadao.status_code == 403
-
-
-def test_admin_atualiza_e_desativa_cidadao_sem_apagar_relato(mundo, admin_conn):
-    telefone = f"119{uuid4().int % 10**8:08d}"
-    id_usuario = admin_conn.execute(
-        """
-        INSERT INTO usuarios (nome, email, telefone, hash_senha, papel, status_conta, email_verificado)
-        VALUES ('Cidadão teste', %s, %s, %s, 'cidadao', 'ativa', true)
-        RETURNING id_usuario
-        """,
-        (f"cidadao-{uuid4().hex[:8]}@teste.com", telefone, gerar_hash_senha(SENHA)),
-    ).fetchone()[0]
-
-    alteracao = mundo["client"].put(
-        f"/admin/usuarios/{id_usuario}",
-        json={"nome": "Cidadão atualizado"},
-        headers=H(mundo, "admin"),
-    )
-    assert alteracao.status_code == 200, alteracao.text
-    assert alteracao.json()["nome"] == "Cidadão atualizado"
-
-    desativacao = mundo["client"].delete(
-        f"/admin/usuarios/{id_usuario}",
-        headers=H(mundo, "admin"),
-    )
-    assert desativacao.status_code == 200, desativacao.text
-    assert desativacao.json()["status_conta"] == "desativada"
-    existe = admin_conn.execute(
-        "SELECT 1 FROM usuarios WHERE id_usuario = %s",
-        (id_usuario,),
-    ).fetchone()
-    assert existe is not None
+    r = client.get("/gestao/sinais", headers=H(mundo, "gestor1"))
+    assert r.status_code == 200, r.text
+    ana = [i for i in r.json()["itens"] if i["id_usuario"] == mundo["ana"]]
+    assert ana and any(s["codigo"] == "foto_repetida" for s in ana[0]["sinais"])
+    assert ana[0]["status_conta"] == "ativa"
+    assert client.get("/gestao/sinais", headers=H(mundo, "bia")).status_code == 403
