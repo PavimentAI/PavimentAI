@@ -8,7 +8,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 MAX_PIXELS = 40_000_000      # 40 megapixels
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
-MAX_BYTES = 8 * 1024 * 1024  # 8 MB por foto
+MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES_ENTRADA = 25 * 1024 * 1024
 LADO_MAX = 1920              # a foto guardada tem no máximo 1920 px no lado maior
 FORMATOS_ACEITOS = {"JPEG", "PNG", "WEBP"}
 
@@ -102,9 +103,6 @@ def processar(dados: bytes) -> ImagemProcessada:
     """
     if not dados:
         raise ImagemInvalida("arquivo vazio")
-    if len(dados) > MAX_BYTES:
-        raise ImagemInvalida("foto grande demais (máximo 8 MB)")
-
     try:
         img = Image.open(io.BytesIO(dados))
         if img.format not in FORMATOS_ACEITOS:

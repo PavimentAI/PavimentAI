@@ -142,6 +142,11 @@ svg{flex:none}
 .campo label,.rotulo-campo{font-size:13px;font-weight:600;color:#4b4a43}
 .entrada{width:100%;background:#fff;border:1px solid var(--borda);border-radius:13px;padding:11px 13px;outline:none;font-size:15px}
 .entrada:focus{border-color:var(--preto);box-shadow:0 0 0 3px rgba(246,199,68,.45)}
+.campo-senha{position:relative}
+.entrada-senha{padding-right:46px}
+.senha-toggle{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}
+.senha-toggle:hover{background:rgba(29,29,27,.08);color:var(--preto)}
+.senha-toggle:focus-visible{outline:3px solid rgba(246,199,68,.55);outline-offset:1px}
 textarea.entrada{min-height:96px;resize:vertical}
 .ajuda{font-size:12px;color:var(--muted)}
 .erro-campo{font-size:12.5px;color:#a33a35}
@@ -160,7 +165,7 @@ textarea.entrada{min-height:96px;resize:vertical}
 .opcao input{accent-color:var(--amarelo);width:18px;height:18px}
 .opcoes-h{display:flex;gap:10px;flex-wrap:wrap}
 .opcoes-h .opcao{flex:1;justify-content:center;min-width:110px}
-.switch{position:relative;width:46px;height:26px;flex:none}
+.switch{position:relative;display:inline-block;vertical-align:middle;width:46px;height:26px;flex:none}
 .switch input{opacity:0;width:0;height:0}
 .switch span{position:absolute;inset:0;background:var(--cinza-claro);border-radius:999px;transition:.2s;cursor:pointer}
 .switch span::before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
@@ -219,7 +224,7 @@ tr.clicavel{cursor:pointer}
 .mapa-alto{height:560px}
 .mapa-mini{height:170px;border-radius:14px}
 .pin-wrap{background:none;border:0}
-.pin{width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);display:grid;place-items:center;border:3px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.3)}
+.pin{width:40px;height:40px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);display:grid;place-items:center;border:3px solid #fff;box-shadow:0 5px 14px rgba(0,0,0,.42);z-index:5}
 .pin>*{transform:rotate(45deg)}
 .pin-vermelho{background:#d9453d;color:#fff}
 .pin-amarelo{background:var(--amarelo);color:var(--preto)}
@@ -343,6 +348,11 @@ tr.clicavel{cursor:pointer}
   table{font-size:13px}
   th,td{padding:10px}
   .tabela-w.compacta th:nth-child(n+4),.tabela-w.compacta td:nth-child(n+4){display:none}
+  .c-registrar .passos{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;width:100%;gap:2px}
+  .c-registrar .passo{min-width:0;width:100%;font-size:10px;line-height:1.1;text-align:center}
+  .c-registrar .passo span{max-width:58px}
+  .c-registrar .passo-linha{display:none}
+  .c-registrar .passo .n{width:28px;height:28px}
 }
 @media (min-width: 821px){
   .side-desk{display:flex}

@@ -17,7 +17,7 @@ from ..acesso import SQL_VERIFICADA, exigir_acesso_a_ocorrencia, pode_ver
 from ..config import settings
 from ..db import get_conn
 from ..deps import exigir_gestao_da_area, usuario_atual, usuario_opcional
-from ..imagens import MAX_BYTES, ImagemInvalida, processar
+from ..imagens import MAX_BYTES_ENTRADA, ImagemInvalida, processar
 from ..schemas import FotoOut
 from ..servico_yolo import (
     VERSAO_MODELO,
@@ -58,7 +58,7 @@ def _distancia_m(conn, id_ocorrencia: int, lat: float, lon: float) -> float:
 @router.post("/ocorrencias/{id_ocorrencia}/fotos", response_model=FotoOut, status_code=201)
 def enviar_foto(
     id_ocorrencia: IdBigint,
-    arquivo: Annotated[UploadFile, File(description="Foto JPEG, PNG ou WEBP (até 8 MB)")],
+    arquivo: Annotated[UploadFile, File(description="Foto JPEG, PNG ou WEBP (entrada até 25 MB)")],
     fonte: Annotated[
         Literal["camera", "galeria"],
         Form(description="De onde veio a foto: câmera do app ou galeria"),
@@ -79,7 +79,7 @@ def enviar_foto(
             description="Longitude do aparelho no momento da foto (obrigatória para foto da câmera)",
         ),
     ] = None,
-        momento: Annotated[
+    momento: Annotated[
         Literal["registro", "depois"],
         Form(description="'depois' = foto do serviço feito (só gestão, ocorrência resolvida)"),
     ] = "registro",
@@ -101,11 +101,10 @@ def enviar_foto(
         raise HTTPException(404, "Ocorrência não encontrada")
 
     eh_gestao = u["papel"] in ("gestor", "admin")
+    depois = momento == "depois"
 
     if eh_gestao:
         exigir_gestao_da_area(u, o["id_area"])
-
-        depois = momento == "depois"
     if depois:
         if not eh_gestao:
             raise HTTPException(403, "Só a gestão registra a foto de depois do atendimento.")
@@ -148,11 +147,11 @@ def enviar_foto(
     if qtd >= MAX_FOTOS_POR_OCORRENCIA:
         raise HTTPException(409, f"Limite de {MAX_FOTOS_POR_OCORRENCIA} fotos por ocorrência")
 
-    dados = arquivo.file.read(MAX_BYTES + 1)
+    dados = arquivo.file.read(MAX_BYTES_ENTRADA + 1)
     if not dados:
         raise HTTPException(422, "Arquivo vazio")
-    if len(dados) > MAX_BYTES:
-        raise HTTPException(413, "Foto grande demais (máximo 8 MB)")
+    if len(dados) > MAX_BYTES_ENTRADA:
+        raise HTTPException(413, "Foto grande demais (máximo 25 MB)")
 
     hash_original = hashlib.sha256(dados).hexdigest()
 

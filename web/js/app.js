@@ -231,6 +231,7 @@ async function renderRota() {
 async function sairDaConta() {
   const ok = await confirmar("Você vai sair do PavimentAI neste aparelho.", { titulo: "Sair da conta", ok: "Sair" });
   if (!ok) return;
+  if (typeof window.limparRascunhoRegistro === "function") await window.limparRascunhoRegistro();
   const t = sessao.tokens;
   if (t && t.refresh) { try { await api("POST", "/auth/logout", { corpo: { refresh_token: t.refresh }, semAuth: true }); } catch (e) { /* sessão já encerrada */ } }
   sessao.sair();
@@ -251,6 +252,45 @@ function cartaoAcesso(titulo, desc, corpo, rodape) {
 
 function campo(rotulo, input, ajuda) {
   return h("div", { class: "campo" }, h("label", {}, rotulo), input, ajuda ? h("span", { class: "ajuda" }, ajuda) : null);
+}
+
+function campoSenha(rotulo, input, ajuda) {
+  const botao = h("button", {
+    class: "senha-toggle",
+    type: "button",
+    "aria-label": "Mostrar senha",
+    "aria-pressed": "false",
+    html: ic("eye", 18),
+  });
+  botao.addEventListener("click", () => {
+    const mostrar = input.type === "password";
+    input.type = mostrar ? "text" : "password";
+    botao.setAttribute("aria-label", mostrar ? "Ocultar senha" : "Mostrar senha");
+    botao.setAttribute("aria-pressed", mostrar ? "true" : "false");
+  });
+  input.classList.add("entrada-senha");
+  return campo(rotulo, h("div", { class: "campo-senha" }, input, botao), ajuda);
+}
+
+function aplicarMascaraTelefone(input) {
+  input.inputMode = "tel";
+  input.maxLength = 15;
+  input.addEventListener("input", () => {
+    const digitos = String(input.value).replace(/\D/g, "").slice(0, 11);
+    if (!digitos) {
+      input.value = "";
+    } else if (digitos.length <= 2) {
+      input.value = "(" + digitos + (digitos.length === 2 ? ") " : "");
+    } else if (digitos.length <= 6) {
+      input.value = "(" + digitos.slice(0, 2) + ") " + digitos.slice(2);
+    } else if (digitos.length <= 10) {
+      input.value = "(" + digitos.slice(0, 2) + ") " + digitos.slice(2, 6) + "-" + digitos.slice(6);
+    } else {
+      input.value = "(" + digitos.slice(0, 2) + ") " + digitos.slice(2, 7) + "-" + digitos.slice(7);
+    }
+  });
+  if (input.value) input.dispatchEvent(new Event("input"));
+  return input;
 }
 
 function telaAcesso(tela, q) {
@@ -280,7 +320,7 @@ function telaEntrar() {
   const erro = h("p", { class: "erro-campo", role: "alert" });
   const form = h("form", { class: "form" },
     campo("E-mail", h("input", { class: "entrada", name: "email", type: "email", required: true, autocomplete: "email", placeholder: "seu@email.com" })),
-    campo("Senha", h("input", { class: "entrada", name: "senha", type: "password", required: true, autocomplete: "current-password" })),
+    campoSenha("Senha", h("input", { class: "entrada", name: "senha", type: "password", required: true, autocomplete: "current-password" })),
     erro,
     botaoEnvio("Entrar"));
   ligarEnvio(form, async (fd) => {
@@ -310,11 +350,21 @@ function telaEntrar() {
 
 function telaCadastro() {
   const erro = h("p", { class: "erro-campo", role: "alert" });
+  const senha = h("input", { class: "entrada", name: "senha", type: "password", required: true, minlength: 8, autocomplete: "new-password" });
+  const confirmarSenha = h("input", { class: "entrada", name: "confirmar_senha", type: "password", required: true, minlength: 8, autocomplete: "new-password" });
+  const telefone = aplicarMascaraTelefone(h("input", { class: "entrada", name: "telefone", type: "tel", required: true, placeholder: "(11) 90000-0000", autocomplete: "tel" }));
+  const validarConfirmacao = () => {
+    const mensagem = confirmarSenha.value && confirmarSenha.value !== senha.value ? "As senhas não coincidem." : "";
+    confirmarSenha.setCustomValidity(mensagem);
+  };
+  senha.addEventListener("input", validarConfirmacao);
+  confirmarSenha.addEventListener("input", validarConfirmacao);
   const form = h("form", { class: "form" },
     campo("Nome completo", h("input", { class: "entrada", name: "nome", required: true, minlength: 2, maxlength: 120, autocomplete: "name" })),
     campo("E-mail", h("input", { class: "entrada", name: "email", type: "email", required: true, autocomplete: "email" })),
-    campo("Telefone com DDD", h("input", { class: "entrada", name: "telefone", type: "tel", required: true, placeholder: "(11) 90000-0000", autocomplete: "tel" })),
-    campo("Senha", h("input", { class: "entrada", name: "senha", type: "password", required: true, minlength: 8, autocomplete: "new-password" }), "Mínimo de 8 caracteres."),
+    campo("Telefone com DDD", telefone),
+    campoSenha("Senha", senha, "Mínimo de 8 caracteres."),
+    campoSenha("Confirmar senha", confirmarSenha),
     erro,
     botaoEnvio("Criar conta"));
   ligarEnvio(form, async (fd) => {
@@ -382,7 +432,7 @@ function telaRedefinir(email) {
   const form = h("form", { class: "form" },
     campo("E-mail", h("input", { class: "entrada", name: "email", type: "email", required: true, value: email })),
     campo("Código de 6 dígitos", h("input", { class: "entrada", name: "codigo", inputmode: "numeric", pattern: "\\d{6}", maxlength: 6, required: true })),
-    campo("Nova senha", h("input", { class: "entrada", name: "senha", type: "password", required: true, minlength: 8, autocomplete: "new-password" }), "Mínimo de 8 caracteres. Isso encerra as sessões abertas."),
+    campoSenha("Nova senha", h("input", { class: "entrada", name: "senha", type: "password", required: true, minlength: 8, autocomplete: "new-password" }), "Mínimo de 8 caracteres. Isso encerra as sessões abertas."),
     erro,
     botaoEnvio("Salvar nova senha"));
   ligarEnvio(form, async (fd) => {
@@ -509,7 +559,7 @@ rota("perfil", ["cidadao", "gestor", "admin"], async () => {
 
 function editarPerfil(u) {
   const nome = h("input", { class: "entrada", value: u.nome, required: true, minlength: 2, maxlength: 120 });
-  const tel = h("input", { class: "entrada", value: u.telefone });
+  const tel = aplicarMascaraTelefone(h("input", { class: "entrada", value: u.telefone, type: "tel", autocomplete: "tel" }));
   const erro = h("p", { class: "erro-campo" });
   modal({
     titulo: "Editar Perfil",
@@ -533,7 +583,7 @@ function alterarSenha() {
   const erro = h("p", { class: "erro-campo" });
   modal({
     titulo: "Alterar senha",
-    corpo: h("div", { class: "form" }, campo("Senha atual", atual), campo("Nova senha", nova, "Mínimo de 8 caracteres. Isso encerra as sessões abertas."), erro),
+    corpo: h("div", { class: "form" }, campoSenha("Senha atual", atual), campoSenha("Nova senha", nova, "Mínimo de 8 caracteres. Isso encerra as sessões abertas."), erro),
     acoes: [{
       texto: "Alterar", classe: "btn-pri",
       onclick: async () => {
@@ -553,7 +603,7 @@ function excluirConta() {
   const erro = h("p", { class: "erro-campo" });
   modal({
     titulo: "Excluir minha conta",
-    corpo: h("div", { class: "form" }, h("p", {}, "Esta ação não pode ser desfeita. Para confirmar, digite sua senha."), campo("Senha", senha), erro),
+    corpo: h("div", { class: "form" }, h("p", {}, "Esta ação não pode ser desfeita. Para confirmar, digite sua senha."), campoSenha("Senha", senha), erro),
     acoes: [{
       texto: "Excluir conta", classe: "btn-perigo",
       onclick: async () => {

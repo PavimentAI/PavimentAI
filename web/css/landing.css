@@ -26,7 +26,9 @@
 .lp .lp-hero{display:grid;grid-template-columns:44% 56%;align-items:center;max-width:1280px;margin:auto}
 .lp .lp-hero>div{padding:30px 0 60px 40px;position:relative;z-index:1}
 .lp .lp-hero p{max-width:430px}
-.lp .lp-hero>img{width:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 18%);mask-image:linear-gradient(90deg,transparent,#000 18%)}
+.lp .lp-hero-figura{margin:0;min-width:0}
+.lp .lp-hero-figura img{width:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 18%);mask-image:linear-gradient(90deg,transparent,#000 18%)}
+.lp .lp-hero-figura figcaption{padding:0 20px 14px;text-align:center;color:#d4cdbc;font-size:.8rem}
 
 .lp .lp-numeros{display:grid;grid-template-columns:repeat(4,1fr);margin-top:-30px;position:relative;z-index:2;background:var(--card);color:#fff;border-radius:18px;padding:18px 0}
 .lp .lp-numeros div{padding:0 30px;border-left:1px solid #55514a}
@@ -53,14 +55,20 @@
 .lp .lp-icone{width:56px;height:56px;border-radius:50%;background:var(--ouro);display:grid;place-items:center;font-size:2rem;margin:0 auto 12px}
 
 .lp .lp-impacto{display:grid;grid-template-columns:2.6fr 1fr;gap:28px;align-items:center;padding-block:10px 40px}
-.lp .lp-painel{display:grid;grid-template-columns:2fr 1fr;gap:16px;border-radius:18px;padding:12px}
+.lp .lp-painel{display:grid;grid-template-columns:1fr;gap:16px;border-radius:18px;padding:12px}
 .lp .lp-painel>img{width:100%;height:100%;object-fit:cover;border-radius:12px}
 .lp .lp-painel dl{margin:0;font-size:.85rem}
 .lp .lp-painel dt{color:#bdb6a6;margin-top:10px}
 .lp .lp-painel dd{margin:0}
 .lp .lp-alta{display:inline-block;background:var(--ouro);color:var(--escuro);border-radius:20px;padding:4px 12px;font-weight:700;margin-top:12px}
-.lp .lp-grafico{display:flex;align-items:flex-end;gap:8px;height:80px;margin-top:8px}
-.lp .lp-grafico i{flex:1;height:var(--h);background:var(--ouro);border-radius:3px 3px 0 0}
+.lp .lp-painel-info{width:100%}
+.lp .lp-painel-info dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin-top:10px}
+.lp .lp-painel-info dl dt{margin:0}
+.lp .lp-painel-info dl dd{font-weight:700}
+.lp .lp-grafico{display:flex;align-items:flex-end;gap:8px;height:110px;margin-top:12px}
+.lp .lp-grafico-item{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0}
+.lp .lp-grafico-item i{display:block;width:100%;height:var(--h);max-height:82px;background:var(--ouro);border-radius:3px 3px 0 0}
+.lp .lp-grafico-item small{font-size:.68rem;color:#d4cdbc;text-transform:capitalize}
 .lp .lp-lista{list-style:none;padding:0}
 .lp .lp-lista li::before{content:"✔";margin-right:8px;color:#a67a0e}
 
@@ -76,7 +84,7 @@
 @media(max-width:900px){
 .lp .lp-hero,.lp .lp-processo,.lp .lp-hardware,.lp .lp-acesso,.lp .lp-impacto,.lp .lp-painel{grid-template-columns:1fr}
 .lp .lp-hero>div{padding:24px}
-.lp .lp-hero>img{-webkit-mask-image:none;mask-image:none}
+.lp .lp-hero-figura img{-webkit-mask-image:none;mask-image:none}
 .lp .lp-numeros,.lp .lp-passos{grid-template-columns:1fr 1fr}
 .lp .lp-numeros{margin:0 12px;gap:16px 0}
 .lp .lp-numeros div{padding:0 16px}

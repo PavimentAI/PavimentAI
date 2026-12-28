@@ -48,7 +48,7 @@
 
 /* perfil */
 .c-perfil .cartao{padding:22px 24px}
-.c-perfil .avatar{width:110px!important;height:110px!important;font-size:34px!important;border:4px solid #fff}
+.c-perfil .conteudo .avatar{border:3px solid #fff}
 .c-perfil .cartao-amarelo-claro{background:#f8e7c4}
 .c-perfil .btn-perigo{background:transparent;border-color:#c0392b;color:#b02a1e}
 .c-perfil .switch input:checked + span{background:#f0b429}
@@ -80,7 +80,7 @@
 
 /* complementos */
 .c-brasao{width:34px;height:36px;object-fit:contain;border-radius:6px}
-.c-perfil .avatar+.c-camera{align-self:flex-end;margin-left:-44px;width:38px;height:38px;border-radius:50%;background:var(--amarelo);display:grid;place-items:center;cursor:pointer;z-index:1}
+.c-perfil .conteudo .avatar+.c-camera{align-self:flex-end;margin-left:-32px;width:32px;height:32px;border-radius:50%;background:var(--amarelo);display:grid;place-items:center;cursor:pointer;z-index:1}
 .c-camera:focus-within{outline:3px solid #1c201f}
 .c-paginas{display:flex;justify-content:center;gap:10px}
 .c-filtrar,.c-fechar{display:none}

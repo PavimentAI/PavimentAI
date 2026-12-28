@@ -178,6 +178,106 @@ rota("inicio", ["cidadao"], async () => {
 // ---------------------------------------------------------------- registrar (5 etapas)
 const wiz = { passo: 1, tipo: null, categoria: null, gravidade: "moderado", descricao: "", fotos: [], local: null, enviando: false };
 let tiposCache = null;
+let rascunhoRestaurado = false;
+
+function chaveRascunhoRegistro() {
+  return sessao.usuario ? `pavimentai.registro.${sessao.usuario.id_usuario || sessao.usuario.email}` : null;
+}
+
+function abrirRascunhoDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { resolve(null); return; }
+    const req = indexedDB.open("pavimentai-rascunhos", 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains("fotos")) req.result.createObjectStore("fotos", { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function salvarRascunhoRegistro() {
+  const chave = chaveRascunhoRegistro();
+  if (!chave) return;
+  const dados = {
+    passo: wiz.passo,
+    tipo: wiz.tipo,
+    categoria: wiz.categoria,
+    gravidade: wiz.gravidade,
+    descricao: wiz.descricao,
+    local: wiz.local,
+    fotos: wiz.fotos.map((f) => ({ id: f.id, nome: f.arquivo.name || "foto.jpg", fonte: f.fonte, lat: f.lat, lon: f.lon })),
+  };
+  try { localStorage.setItem(chave, JSON.stringify(dados)); } catch (e) { /* armazenamento indisponível */ }
+  abrirRascunhoDb().then((db) => {
+    if (!db) return;
+    const tx = db.transaction("fotos", "readwrite");
+    const store = tx.objectStore("fotos");
+    wiz.fotos.forEach((f) => store.put({ id: f.id, chave, blob: f.arquivo }));
+  }).catch(() => {});
+}
+
+async function restaurarRascunhoRegistro() {
+  if (rascunhoRestaurado) return;
+  rascunhoRestaurado = true;
+  const chave = chaveRascunhoRegistro();
+  if (!chave) return;
+  let dados = null;
+  try { dados = JSON.parse(localStorage.getItem(chave) || "null"); } catch (e) { dados = null; }
+  if (!dados) return;
+  wiz.passo = dados.passo >= 1 && dados.passo <= 5 ? dados.passo : 1;
+  wiz.tipo = dados.tipo || null;
+  wiz.categoria = dados.categoria || null;
+  wiz.gravidade = dados.gravidade || "moderado";
+  wiz.descricao = dados.descricao || "";
+  wiz.local = dados.local || null;
+
+  const fotos = [];
+  try {
+    const db = await abrirRascunhoDb();
+    if (db) {
+      const tx = db.transaction("fotos", "readonly");
+      const store = tx.objectStore("fotos");
+      for (const meta of dados.fotos || []) {
+        const registro = await new Promise((resolve) => {
+          const req = store.get(meta.id);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        });
+        if (registro && registro.chave === chave && registro.blob) {
+          const arquivo = new File([registro.blob], meta.nome || "foto.jpg", { type: registro.blob.type || "image/jpeg" });
+          fotos.push({ id: meta.id, arquivo, fonte: meta.fonte, lat: meta.lat, lon: meta.lon, url: URL.createObjectURL(arquivo) });
+        }
+      }
+    }
+  } catch (e) { /* fotos não restauradas */ }
+  wiz.fotos = fotos;
+  if (!wiz.tipo) wiz.passo = 1;
+}
+
+async function limparRascunhoRegistro() {
+  const chave = chaveRascunhoRegistro();
+  if (chave) {
+    try { localStorage.removeItem(chave); } catch (e) {}
+  }
+  try {
+    const db = await abrirRascunhoDb();
+    if (db) {
+      const tx = db.transaction("fotos", "readwrite");
+      const store = tx.objectStore("fotos");
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        if (!chave || cursor.value.chave === chave) cursor.delete();
+        cursor.continue();
+      };
+    }
+  } catch (e) {}
+  wiz.passo = 1; wiz.tipo = null; wiz.categoria = null; wiz.gravidade = "moderado"; wiz.descricao = ""; wiz.fotos = []; wiz.local = null;
+  rascunhoRestaurado = true;
+}
+window.limparRascunhoRegistro = limparRascunhoRegistro;
 
 const PASSOS = ["Tipo de Problema", "Descrição", "Fotos", "Localização", "Confirmar"];
 function barraPassos() {
@@ -192,6 +292,7 @@ function barraPassos() {
 }
 async function irPasso(n) {
   wiz.passo = n;
+  salvarRascunhoRegistro();
   const c = document.querySelector(".conteudo");
   if (c) {
     c.replaceChildren(await montarPasso());
@@ -217,7 +318,7 @@ async function passoTipo() {
   const cartoes = tiposCache.map((t) => {
     const sel = wiz.tipo === t.codigo;
     return h("label", { class: "cartao", style: { cursor: "pointer", padding: 0, overflow: "hidden", border: sel ? "2px solid var(--amarelo)" : "1px solid rgba(29,29,27,.06)" } },
-      h("input", { type: "radio", name: "tipo", value: t.codigo, class: "sr", checked: sel, onchange: () => { wiz.tipo = t.codigo; wiz.categoria = null; irPasso(1); } }),
+      h("input", { type: "radio", name: "tipo", value: t.codigo, class: "sr", checked: sel, onchange: () => { wiz.tipo = t.codigo; wiz.categoria = null; salvarRascunhoRegistro(); irPasso(1); } }),
       h("div", { style: { height: "150px", background: t.codigo === "acessibilidade" ? "linear-gradient(135deg,#f6c744,#e0a811)" : "linear-gradient(135deg,#3a3a34,#1d1d1b)", display: "grid", placeItems: "center", color: t.codigo === "acessibilidade" ? "#1d1d1b" : "#f6c744" } },
         h("span", { html: iconeTipo(t.codigo, 56) })),
       h("div", { style: { padding: "14px 16px", textAlign: "center" } },
@@ -239,7 +340,7 @@ function passoDescricao() {
     bloco.push(h("div", { class: "campo" },
       h("label", {}, "Selecione o tipo de problema de acessibilidade"),
       h("div", { class: "form", style: { gap: "8px" } }, tipo.categorias.map((c) => h("label", { class: "opcao" },
-        h("input", { type: "radio", name: "cat", value: c, checked: wiz.categoria === c, onchange: () => { wiz.categoria = c; } }),
+        h("input", { type: "radio", name: "cat", value: c, checked: wiz.categoria === c, onchange: () => { wiz.categoria = c; salvarRascunhoRegistro(); } }),
         h("span", { html: "<span style='display:inline-grid;place-items:center'>" + ic("tool", 16) + "</span>" }),
         h("span", {}, ROTULO_CATEGORIA[c] || c))))));
   }
@@ -247,12 +348,12 @@ function passoDescricao() {
     bloco.push(h("div", { class: "campo" },
       h("label", {}, `Qual a gravidade do ${tipo.nome.toLowerCase()}?`),
       h("div", { class: "opcoes-h" }, ["leve", "moderado", "grave"].map((g) => h("label", { class: "opcao" },
-        h("input", { type: "radio", name: "grav", value: g, checked: wiz.gravidade === g, onchange: () => { wiz.gravidade = g; } }),
+        h("input", { type: "radio", name: "grav", value: g, checked: wiz.gravidade === g, onchange: () => { wiz.gravidade = g; salvarRascunhoRegistro(); } }),
         h("span", {}, ROTULO_GRAV_FORM[g]))))));
   }
   const desc = h("textarea", { class: "entrada", maxlength: ALTURA_DESCRICAO, placeholder: "Ex.: Buraco grande na Rua das Flores, perto da faixa de pedestres…" }, wiz.descricao);
   const contador = h("span", { class: "ajuda" }, `${desc.value.length}/${ALTURA_DESCRICAO}`);
-  desc.addEventListener("input", () => { wiz.descricao = desc.value; contador.textContent = `${desc.value.length}/${ALTURA_DESCRICAO}`; });
+  desc.addEventListener("input", () => { wiz.descricao = desc.value; contador.textContent = `${desc.value.length}/${ALTURA_DESCRICAO}`; salvarRascunhoRegistro(); });
   bloco.push(h("div", { class: "campo" }, h("label", {}, "Descreva o problema (opcional)"), desc, h("div", { style: { textAlign: "right" } }, contador)));
   const ok = () => {
     if (tipo && tipo.categorias && tipo.categorias.length && !wiz.categoria) { toast("Escolha o tipo de problema de acessibilidade.", "erro"); return; }
@@ -272,7 +373,15 @@ function passoFotos() {
   const grade = h("div", { class: "fotos" },
     wiz.fotos.map((f, i) => h("div", { class: "foto" },
       h("img", { src: f.url, alt: "Foto " + (i + 1) }),
-      h("button", { class: "x", "aria-label": "Remover foto", onclick: () => { wiz.fotos.splice(i, 1); irPasso(3); }, html: ic("x", 14) }),
+      h("button", { class: "x", "aria-label": "Remover foto", onclick: () => {
+        const removida = wiz.fotos.splice(i, 1)[0];
+        if (removida && removida.url) URL.revokeObjectURL(removida.url);
+        abrirRascunhoDb().then((db) => {
+          if (db && removida) db.transaction("fotos", "readwrite").objectStore("fotos").delete(removida.id);
+        }).catch(() => {});
+        salvarRascunhoRegistro();
+        irPasso(3);
+      }, html: ic("x", 14) }),
       h("span", { class: "tag", style: { position: "absolute", left: "6px", bottom: "6px", padding: "2px 8px", fontSize: "11px" } }, f.fonte === "camera" ? "Câmera" : "Galeria"))),
     wiz.fotos.length < LIMITE_FOTOS ? h("button", {
       class: "foto-add", onclick: () => { adicionarFoto(true); },
@@ -294,14 +403,15 @@ function passoFotos() {
 async function adicionarFoto(camera) {
   const arq = await escolherArquivo({ camera });
   if (!arq) return;
-  if (arq.size > 8 * 1024 * 1024) { toast("Foto grande demais. O limite é de 8 MB.", "erro"); return; }
   let lat = null, lon = null;
   if (camera) {
     const g = await lerGeolocalizacao();
     if (!g) { toast("Ative a localização do celular para registrar a foto no local.", "erro"); return; }
     lat = g.latitude; lon = g.longitude;
   }
-  wiz.fotos.push({ arquivo: arq, fonte: camera ? "camera" : "galeria", lat, lon, url: URL.createObjectURL(arq) });
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  wiz.fotos.push({ id, arquivo: arq, fonte: camera ? "camera" : "galeria", lat, lon, url: URL.createObjectURL(arq) });
+  salvarRascunhoRegistro();
   irPasso(3);
 }
 
@@ -319,7 +429,7 @@ function passoLocal() {
       mapa = criarMapa(mapaEl, centro, zoom);
       marcador = L.marker(centro, { draggable: true, icon: pinIcone("preto", "") });
       marcador.addTo(mapa);
-      const ponto = (ll) => { wiz.local = { lat: ll.lat, lon: ll.lng }; atualizarTxt(); };
+      const ponto = (ll) => { wiz.local = { lat: ll.lat, lon: ll.lng }; salvarRascunhoRegistro(); atualizarTxt(); };
       if (!wiz.local) ponto(L.latLng(centro));
       marcador.setLatLng([wiz.local.lat, wiz.local.lon]);
       mapa.setView([wiz.local.lat, wiz.local.lon], Math.max(zoom, 16));
@@ -337,6 +447,7 @@ function passoLocal() {
     const g = await lerGeolocalizacao();
     if (!g) { toast("Não consegui sua localização. Escolha o ponto no mapa.", "erro"); return; }
     wiz.local = { lat: g.latitude, lon: g.longitude };
+    salvarRascunhoRegistro();
     if (mapa && marcador) { marcador.setLatLng([g.latitude, g.longitude]); mapa.setView([g.latitude, g.longitude], 17); }
     atualizarTxt();
   };
@@ -403,7 +514,7 @@ async function enviarOcorrencia(criarMesmoAssim, btn) {
     }
     wiz.enviando = false;
     const id = o.id_ocorrencia;
-    wiz.passo = 1; wiz.tipo = null; wiz.categoria = null; wiz.descricao = ""; wiz.fotos = []; wiz.local = null;
+    await limparRascunhoRegistro();
     tiposCache = tiposCache && tiposCache.slice();
     cacheMiniatura.clear();
     const c = document.querySelector(".conteudo");
@@ -438,6 +549,7 @@ async function enviarOcorrencia(criarMesmoAssim, btn) {
 }
 
 rota("registrar", ["cidadao"], async () => {
+  await restaurarRascunhoRegistro();
   if (!wiz.tipo && wiz.passo !== 1) wiz.passo = 1;
   return {
     titulo: "Registrar Ocorrência",

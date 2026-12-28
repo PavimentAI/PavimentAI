@@ -322,8 +322,8 @@ function pinIcone(cor, icone) {
   return L.divIcon({
     className: "pin-wrap",
     html: `<div class="pin pin-${cor}">${icone}</div>`,
-    iconSize: [34, 34],
-    iconAnchor: [17, 32],
+    iconSize: [40, 40],
+    iconAnchor: [20, 38],
   });
 }
 // cor do pino conforme o tipo e o estado (vermelho = buraco; amarelo = acessibilidade; verde = resolvida)
