@@ -66,7 +66,7 @@
 
 .lp .lp-equipe{display:grid;grid-template-columns:1.2fr repeat(3,1fr) 1.5fr;gap:18px;align-items:stretch;padding-block:28px}
 .lp .lp-pessoa{background:var(--claro);border-radius:12px;padding:16px 8px;text-align:center;font-weight:600;font-size:.85rem}
-.lp .lp-pessoa::before,.lp .lp-orient span::before{content:"";display:block;width:52px;height:52px;margin:0 auto 10px;border-radius:50%;background:radial-gradient(circle at 50% 36%,#33312c 0 10px,transparent 11px),radial-gradient(ellipse at 50% 100%,#33312c 0 21px,transparent 22px) #d8d0bd}
+.lp .lp-pessoa img,.lp .lp-orient img{width:52px;height:52px;object-fit:cover;border-radius:50%;margin:0 auto 10px}
 .lp .lp-orient{background:var(--claro);border-radius:12px;padding:12px;text-align:center;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:.78rem}
 .lp .lp-orient b{grid-column:1/-1}
 

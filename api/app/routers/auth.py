@@ -159,9 +159,13 @@ def verificar_email(dados: VerificarEmailIn, conn=Depends(get_conn)):
     conn.execute(
         """
         UPDATE usuarios
-        SET email_verificado = true, email_verificado_em = now(), status_conta = 'ativa'
+        SET email_verificado = true, email_verificado_em = now()
         WHERE id_usuario = %s
         """,
+        (u["id_usuario"],),
+    )
+    conn.execute(
+        "SELECT public.ativar_conta_verificada(%s)",
         (u["id_usuario"],),
     )
     auditoria.registrar(conn, "email_verificado", u["id_usuario"], "usuarios", u["id_usuario"])

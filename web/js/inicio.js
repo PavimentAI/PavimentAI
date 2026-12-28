@@ -29,8 +29,8 @@ function telaInicial() {
 <div><h2>Impacto real para as cidades</h2><p>Uma solução inteligente que aproveita os veículos municipais, reduz custos e aumenta a cobertura das vias, auxiliando na tomada de decisões e na manutenção urbana.</p>
 <ul class="lp-lista"><li>Uso de veículos existentes</li><li>Monitoramento de baixo custo</li><li>Cobertura recorrente</li><li>Apoio à decisão</li></ul></div></section>
 <section id="lp-equipe" class="lp-wrap lp-equipe"><div><h2 class="lp-titulo">Nossa equipe</h2><p>Um projeto desenvolvido por alunos da ETEC Maria Cristina de Medeiros, com orientação especializada.</p></div>
-<div class="lp-pessoa">João Pedro Ronchi Gabini</div><div class="lp-pessoa">Rebeca Santos Silva</div><div class="lp-pessoa">Victoria Américo Nunes</div>
-<div class="lp-orient"><b>Orientadores</b><span>Anderson Silva Vanin</span><span>Cintia Maria de Araújo Pinho</span></div></section>
+<div class="lp-pessoa"><img src="img/lp/Joao.jpeg" alt="">João Pedro Ronchi Gabini</div><div class="lp-pessoa"><img src="img/lp/Rebeca.jpeg" alt="">Rebeca Santos Silva</div><div class="lp-pessoa"><img src="img/lp/Victoria.jpeg" alt="">Victoria Américo Nunes</div>
+<div class="lp-orient"><b>Orientadores</b><span><img src="img/lp/Anderson.jpeg" alt="">Anderson Silva Vanin</span><span><img src="img/lp/Cintia.jpeg" alt="">Cintia Maria de Araújo Pinho</span></div></section>
 </main>
 <footer id="lp-contato" class="lp-escuro"><div class="lp-wrap"><a class="lp-marca" href="#/" data-ir="lp-inicio"><img src="img/lp/logo.png" alt=""><span>Paviment<b>AI</b></span></a><span>Cidades mais inteligentes,<br>ruas mais seguras.</span><nav><a href="#/" data-ir="lp-inicio">Início</a><a href="#/" data-ir="lp-tecnologia">Tecnologia</a><a href="#/" data-ir="lp-como">Como funciona</a><a href="#/" data-ir="lp-equipe">Equipe</a><a href="#/" data-ir="lp-contato">Contato</a></nav></div>
 <div class="lp-wrap lp-base"><span>© 2026 PavimentAI. Todos os direitos reservados.</span><span>ETEC Maria Cristina de Medeiros · Ribeirão Pires - SP</span></div></footer>`;

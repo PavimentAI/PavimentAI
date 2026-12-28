@@ -1,4 +1,6 @@
 .env
+.env.example
+/api/.env.example
 venv/
 .venv/
 __pycache__/
