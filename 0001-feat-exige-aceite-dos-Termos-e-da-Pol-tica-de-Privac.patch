@@ -1,0 +1,146 @@
+From ea2a3fa32a54cca06f261ab239a5a9a4a04d5e71 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 15:40:04 -0300
+Subject: [PATCH] =?UTF-8?q?feat:=20exige=20aceite=20dos=20Termos=20e=20da?=
+ =?UTF-8?q?=20Pol=C3=ADtica=20de=20Privacidade=20no=20cadastro?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Checkbox obrigatório no cadastro, com link para termos.html
+- API recusa o cadastro sem aceite_termos=true (422)
+- Migração v19: grava termos_aceitos_em no usuário (contas antigas ficam NULL)
+- Testes: cadastro sem aceite é recusado
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WcojBf6jwEyBPLtsNsnGez
+---
+ api/app/routers/auth.py             |  4 ++--
+ api/app/schemas.py                  |  1 +
+ api/sql/migracao_pavimentai_v19.sql | 12 ++++++++++++
+ api/tests/test_ciclo_ocorrencia.py  | 16 +++++++++++++---
+ web/js/app.js                       |  5 +++++
+ 5 files changed, 33 insertions(+), 5 deletions(-)
+ create mode 100644 api/sql/migracao_pavimentai_v19.sql
+
+diff --git a/api/app/routers/auth.py b/api/app/routers/auth.py
+index fda874d..0fb00fd 100644
+--- a/api/app/routers/auth.py
++++ b/api/app/routers/auth.py
+@@ -94,8 +94,8 @@ def cadastro(request: Request, dados: CadastroIn, tarefas: BackgroundTasks, conn
+     try:
+         u = conn.execute(
+             """
+-            INSERT INTO usuarios (nome, email, telefone, hash_senha)
+-            VALUES (%s, %s, %s, %s)
++            INSERT INTO usuarios (nome, email, telefone, hash_senha, termos_aceitos_em)
++            VALUES (%s, %s, %s, %s, now())
+             RETURNING id_usuario, nome, email
+             """,
+             (dados.nome, dados.email, dados.telefone, gerar_hash_senha(dados.senha)),
+diff --git a/api/app/schemas.py b/api/app/schemas.py
+index e0cd6ec..5ea5a4d 100644
+--- a/api/app/schemas.py
++++ b/api/app/schemas.py
+@@ -44,6 +44,7 @@ class CadastroIn(BaseModel):
+     email: EmailNormalizado
+     telefone: str
+     senha: str = Field(min_length=8, max_length=128)
++    aceite_termos: Literal[True]  # precisa ser True: sem aceite dos termos, não há cadastro
+ 
+     @field_validator("nome")
+     @classmethod
+diff --git a/api/sql/migracao_pavimentai_v19.sql b/api/sql/migracao_pavimentai_v19.sql
+new file mode 100644
+index 0000000..f113c41
+--- /dev/null
++++ b/api/sql/migracao_pavimentai_v19.sql
+@@ -0,0 +1,12 @@
++-- =====================================================================
++-- PavimentAI - migração v19: aceite dos Termos de Uso e da Política de Privacidade
++--   Guarda quando a pessoa aceitou os termos no cadastro (LGPD).
++--   Contas criadas antes desta migração ficam com NULL: não há aceite registrado.
++-- Pode rodar mais de uma vez sem estragar nada.
++-- =====================================================================
++BEGIN;
++
++ALTER TABLE public.usuarios
++    ADD COLUMN IF NOT EXISTS termos_aceitos_em timestamptz;
++
++COMMIT;
+diff --git a/api/tests/test_ciclo_ocorrencia.py b/api/tests/test_ciclo_ocorrencia.py
+index fb2a21b..3172089 100644
+--- a/api/tests/test_ciclo_ocorrencia.py
++++ b/api/tests/test_ciclo_ocorrencia.py
+@@ -150,7 +150,8 @@ def test_cadastro_confirmacao_de_email_e_login(mundo, admin_conn):
+     email = f"novo-{uuid4().hex[:10]}@teste.com"
+ 
+     r = client.post("/auth/cadastro", json={
+-        "nome": "Maria Teste", "email": email, "telefone": _telefone(), "senha": SENHA})
++        "nome": "Maria Teste", "email": email, "telefone": _telefone(), "senha": SENHA,
++        "aceite_termos": True})
+     assert r.status_code == 201, r.text
+ 
+     # Conta criada, mas ainda pendente: não entra antes de confirmar o e-mail
+@@ -177,10 +178,19 @@ def test_cadastro_confirmacao_de_email_e_login(mundo, admin_conn):
+     assert r.json()["access_token"]
+ 
+ 
++@pytest.mark.parametrize("dados_extra", [{"aceite_termos": False}, {}])
++def test_cadastro_sem_aceite_dos_termos_da_422(mundo, dados_extra):
++    dados = {"nome": "Sem Aceite", "email": f"sa-{uuid4().hex[:8]}@teste.com",
++             "telefone": _telefone(), "senha": SENHA, **dados_extra}
++    r = mundo["client"].post("/auth/cadastro", json=dados)
++    assert r.status_code == 422
++
++
+ def test_cadastro_com_email_repetido_da_409(mundo):
+     client = mundo["client"]
+     email = f"repetido-{uuid4().hex[:10]}@teste.com"
+-    dados = {"nome": "Primeira Pessoa", "email": email, "telefone": _telefone(), "senha": SENHA}
++    dados = {"nome": "Primeira Pessoa", "email": email, "telefone": _telefone(), "senha": SENHA,
++             "aceite_termos": True}
+     assert client.post("/auth/cadastro", json=dados).status_code == 201
+ 
+     dados["telefone"] = _telefone()  # telefone diferente: o que repete é só o e-mail
+@@ -196,7 +206,7 @@ def test_cadastro_com_email_repetido_da_409(mundo):
+ ])
+ def test_cadastro_com_dados_invalidos_da_422(mundo, campo, valor):
+     dados = {"nome": "Pessoa Valida", "email": f"v-{uuid4().hex[:8]}@teste.com",
+-             "telefone": _telefone(), "senha": SENHA}
++             "telefone": _telefone(), "senha": SENHA, "aceite_termos": True}
+     dados[campo] = valor
+     r = mundo["client"].post("/auth/cadastro", json=dados)
+     assert r.status_code == 422
+diff --git a/web/js/app.js b/web/js/app.js
+index 25ef7e3..199dcb3 100644
+--- a/web/js/app.js
++++ b/web/js/app.js
+@@ -454,12 +454,16 @@ function telaCadastro() {
+   };
+   senha.addEventListener("input", validarConfirmacao);
+   confirmarSenha.addEventListener("input", validarConfirmacao);
++  const aceite = h("input", { type: "checkbox", name: "aceite_termos", required: true });
++  const aceiteTermos = h("label", { class: "check" }, aceite,
++    h("span", {}, "Li e aceito os ", h("a", { href: "termos.html", target: "_blank", rel: "noopener" }, "Termos de Uso e a Política de Privacidade"), "."));
+   const form = h("form", { class: "form" },
+     campo("Nome completo", h("input", { class: "entrada", name: "nome", required: true, minlength: 2, maxlength: 120, autocomplete: "name" })),
+     campo("E-mail", h("input", { class: "entrada", name: "email", type: "email", required: true, autocomplete: "email" })),
+     campo("Telefone com DDD", telefone),
+     campoSenha("Senha", senha, "Mínimo de 8 caracteres."),
+     campoSenha("Confirmar senha", confirmarSenha),
++    aceiteTermos,
+     erro,
+     botaoEnvio("Criar conta"));
+   ligarEnvio(form, async (fd) => {
+@@ -470,6 +474,7 @@ function telaCadastro() {
+         email,
+         telefone: fd.get("telefone"),
+         senha: fd.get("senha"),
++        aceite_termos: aceite.checked,
+       },
+       semAuth: true,
+     });
+-- 
+2.43.0
+
