@@ -94,8 +94,8 @@ def cadastro(request: Request, dados: CadastroIn, tarefas: BackgroundTasks, conn
     try:
         u = conn.execute(
             """
-            INSERT INTO usuarios (nome, email, telefone, hash_senha)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO usuarios (nome, email, telefone, hash_senha, termos_aceitos_em)
+            VALUES (%s, %s, %s, %s, now())
             RETURNING id_usuario, nome, email
             """,
             (dados.nome, dados.email, dados.telefone, gerar_hash_senha(dados.senha)),

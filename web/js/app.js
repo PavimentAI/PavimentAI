@@ -454,12 +454,16 @@ function telaCadastro() {
   };
   senha.addEventListener("input", validarConfirmacao);
   confirmarSenha.addEventListener("input", validarConfirmacao);
+  const aceite = h("input", { type: "checkbox", name: "aceite_termos", required: true });
+  const aceiteTermos = h("label", { class: "check" }, aceite,
+    h("span", {}, "Li e aceito os ", h("a", { href: "termos.html", target: "_blank", rel: "noopener" }, "Termos de Uso e a Política de Privacidade"), "."));
   const form = h("form", { class: "form" },
     campo("Nome completo", h("input", { class: "entrada", name: "nome", required: true, minlength: 2, maxlength: 120, autocomplete: "name" })),
     campo("E-mail", h("input", { class: "entrada", name: "email", type: "email", required: true, autocomplete: "email" })),
     campo("Telefone com DDD", telefone),
     campoSenha("Senha", senha, "Mínimo de 8 caracteres."),
     campoSenha("Confirmar senha", confirmarSenha),
+    aceiteTermos,
     erro,
     botaoEnvio("Criar conta"));
   ligarEnvio(form, async (fd) => {
@@ -470,6 +474,7 @@ function telaCadastro() {
         email,
         telefone: fd.get("telefone"),
         senha: fd.get("senha"),
+        aceite_termos: aceite.checked,
       },
       semAuth: true,
     });

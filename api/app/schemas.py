@@ -44,6 +44,7 @@ class CadastroIn(BaseModel):
     email: EmailNormalizado
     telefone: str
     senha: str = Field(min_length=8, max_length=128)
+    aceite_termos: Literal[True]  # precisa ser True: sem aceite dos termos, não há cadastro
 
     @field_validator("nome")
     @classmethod

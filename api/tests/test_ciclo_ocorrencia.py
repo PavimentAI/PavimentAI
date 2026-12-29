@@ -150,7 +150,8 @@ def test_cadastro_confirmacao_de_email_e_login(mundo, admin_conn):
     email = f"novo-{uuid4().hex[:10]}@teste.com"
 
     r = client.post("/auth/cadastro", json={
-        "nome": "Maria Teste", "email": email, "telefone": _telefone(), "senha": SENHA})
+        "nome": "Maria Teste", "email": email, "telefone": _telefone(), "senha": SENHA,
+        "aceite_termos": True})
     assert r.status_code == 201, r.text
 
     # Conta criada, mas ainda pendente: não entra antes de confirmar o e-mail
@@ -177,10 +178,19 @@ def test_cadastro_confirmacao_de_email_e_login(mundo, admin_conn):
     assert r.json()["access_token"]
 
 
+@pytest.mark.parametrize("dados_extra", [{"aceite_termos": False}, {}])
+def test_cadastro_sem_aceite_dos_termos_da_422(mundo, dados_extra):
+    dados = {"nome": "Sem Aceite", "email": f"sa-{uuid4().hex[:8]}@teste.com",
+             "telefone": _telefone(), "senha": SENHA, **dados_extra}
+    r = mundo["client"].post("/auth/cadastro", json=dados)
+    assert r.status_code == 422
+
+
 def test_cadastro_com_email_repetido_da_409(mundo):
     client = mundo["client"]
     email = f"repetido-{uuid4().hex[:10]}@teste.com"
-    dados = {"nome": "Primeira Pessoa", "email": email, "telefone": _telefone(), "senha": SENHA}
+    dados = {"nome": "Primeira Pessoa", "email": email, "telefone": _telefone(), "senha": SENHA,
+             "aceite_termos": True}
     assert client.post("/auth/cadastro", json=dados).status_code == 201
 
     dados["telefone"] = _telefone()  # telefone diferente: o que repete é só o e-mail
@@ -196,7 +206,7 @@ def test_cadastro_com_email_repetido_da_409(mundo):
 ])
 def test_cadastro_com_dados_invalidos_da_422(mundo, campo, valor):
     dados = {"nome": "Pessoa Valida", "email": f"v-{uuid4().hex[:8]}@teste.com",
-             "telefone": _telefone(), "senha": SENHA}
+             "telefone": _telefone(), "senha": SENHA, "aceite_termos": True}
     dados[campo] = valor
     r = mundo["client"].post("/auth/cadastro", json=dados)
     assert r.status_code == 422
