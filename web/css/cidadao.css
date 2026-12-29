@@ -57,6 +57,8 @@
 .c-mapa .g-tudo{grid-template-columns:minmax(0,3fr) minmax(250px,1fr)}
 .c-mapa .mapa{height:580px;border:1px solid #e2d4b4}
 .c-mapa .legenda{background:#fbf3e6}
+.c-mapa .mapa-acoes{flex-wrap:wrap;gap:12px}
+.c-mapa .mapa-acoes .muted{flex:1;min-width:180px}
 .c-ocorrencia .cartao-escuro{background:var(--card);color:#171717}
 .c-ocorrencia .cartao-escuro .ajuda{color:#55524a}
 .c-ocorrencia .linha-tempo .bola.ok{background:#f2b51f;border-color:#f2b51f}

@@ -7,7 +7,100 @@ const estado = {
   idArea: null,     // cidade escolhida pelo admin no topo
   emailPendente: "",
   versao: 0,
+  notificacoesNaoLidas: 0,
+  notificacoesTimer: null,
+  notificacoesVisibilidade: null,
+  notificacoesConsultando: false,
 };
+
+function atualizarPontoSino(total = estado.notificacoesNaoLidas) {
+  estado.notificacoesNaoLidas = total;
+  const ponto = document.querySelector(".sino .ponto");
+  if (!ponto) return;
+  ponto.textContent = total > 99 ? "99+" : String(total);
+  ponto.hidden = total < 1;
+  const sino = ponto.closest(".sino");
+  if (sino) sino.setAttribute("aria-label", total ? `Notificações, ${total} não lidas` : "Notificações");
+}
+
+function notificacoesDoNavegadorAtivas() {
+  try { return localStorage.getItem("pavimentai.notif") === "1"; }
+  catch (e) {
+    console.error("Não foi possível ler a preferência de notificações.", e);
+    return false;
+  }
+}
+
+function chaveUltimaNotificacao() {
+  const id = sessao.usuario && sessao.usuario.id_usuario;
+  return id ? `pavimentai.notif.ultima.${id}` : "pavimentai.notif.ultima";
+}
+
+async function sincronizarSino(avisarNovas = true) {
+  if (!sessao.logada || sessao.papel !== "cidadao" || estado.notificacoesConsultando) return;
+  estado.notificacoesConsultando = true;
+  try {
+    const pagina = await api("GET", "/notificacoes", { query: { limite: 1 } });
+    atualizarPontoSino(pagina.nao_lidas);
+    const ultima = pagina.itens[0];
+    const chave = chaveUltimaNotificacao();
+    const salvo = localStorage.getItem(chave);
+    if (!ultima) {
+      if (salvo === null) localStorage.setItem(chave, "0");
+      return;
+    }
+    if (salvo === null) {
+      localStorage.setItem(chave, String(ultima.id_notificacao));
+      return;
+    }
+    if (ultima.id_notificacao <= Number(salvo)) return;
+
+    if (avisarNovas && notificacoesDoNavegadorAtivas() &&
+        typeof window.Notification !== "undefined" && Notification.permission === "granted") {
+      const aviso = new Notification("PavimentAI", {
+        body: ultima.mensagem,
+        tag: `pavimentai-${ultima.id_notificacao}`,
+      });
+      aviso.onclick = () => {
+        window.focus();
+        location.hash = `#/ocorrencia/${ultima.id_ocorrencia}`;
+        aviso.close();
+      };
+    }
+    localStorage.setItem(chave, String(ultima.id_notificacao));
+  } catch (e) {
+    if (e.status === 401) {
+      pararMonitorNotificacoes();
+      return;
+    }
+    console.error("Não foi possível atualizar as notificações.", e);
+  } finally {
+    estado.notificacoesConsultando = false;
+  }
+}
+
+function iniciarMonitorNotificacoes() {
+  if (!sessao.logada || sessao.papel !== "cidadao") return;
+  sincronizarSino(false);
+  if (!estado.notificacoesTimer) {
+    estado.notificacoesTimer = window.setInterval(() => sincronizarSino(), 60000);
+  }
+  if (!estado.notificacoesVisibilidade) {
+    estado.notificacoesVisibilidade = () => {
+      if (document.visibilityState === "visible") sincronizarSino();
+    };
+    document.addEventListener("visibilitychange", estado.notificacoesVisibilidade);
+  }
+}
+
+function pararMonitorNotificacoes() {
+  if (estado.notificacoesTimer) window.clearInterval(estado.notificacoesTimer);
+  if (estado.notificacoesVisibilidade) {
+    document.removeEventListener("visibilitychange", estado.notificacoesVisibilidade);
+  }
+  estado.notificacoesTimer = null;
+  estado.notificacoesVisibilidade = null;
+}
 
 const NAV = {
   cidadao: [
@@ -158,7 +251,7 @@ function montarCasca(rt) {
     h("div", { class: "logo-m", html: `<div class="marca">Paviment<b>AI</b></div><div class="sub">${SUB_PAPEL[papel]}</div>` }),
     h("div", { class: "direita" },
       seletorCidade,
-      papel === "cidadao" ? h("a", { href: "#/notificacoes", class: "sino", "aria-label": "Notificações", html: ic("bell", 22) + '<span class="ponto" hidden></span>', style: { color: "#f1ecdc" } }) : null,
+      papel === "cidadao" ? h("a", { href: "#/notificacoes", class: "sino", "aria-label": "Notificações", html: ic("bell", 22) + `<span class="ponto"${estado.notificacoesNaoLidas ? "" : " hidden"}>${estado.notificacoesNaoLidas > 99 ? "99+" : estado.notificacoesNaoLidas || ""}</span>`, style: { color: "#f1ecdc" } }) : null,
       h("a", { href: "#/perfil", class: "avatar", "aria-label": "Meu perfil", style: { textDecoration: "none" } }, iniciais(u.nome))));
 
   const hero = h("section", { class: "hero" },
@@ -234,6 +327,7 @@ async function sairDaConta() {
   if (typeof window.limparRascunhoRegistro === "function") await window.limparRascunhoRegistro();
   const t = sessao.tokens;
   if (t && t.refresh) { try { await api("POST", "/auth/logout", { corpo: { refresh_token: t.refresh }, semAuth: true }); } catch (e) { /* sessão já encerrada */ } }
+  pararMonitorNotificacoes();
   sessao.sair();
   estado.idArea = null;
   location.hash = "#/entrar";
@@ -330,6 +424,7 @@ function telaEntrar() {
       sessao.salvarTokens({ access: t.access_token, refresh: t.refresh_token });
       sessao.usuario = await api("GET", "/auth/eu");
       await carregarBase();
+      iniciarMonitorNotificacoes();
       toast("Bem-vindo(a), " + sessao.usuario.nome.split(" ")[0]);
       location.hash = homeDo(sessao.papel);
     } catch (e) {
@@ -525,11 +620,39 @@ rota("perfil", ["cidadao", "gestor", "admin"], async () => {
       h("button", { class: "btn btn-sec", onclick: alterarSenha, html: ic("lock", 16) + "<span>Alterar Senha</span>" }))));
 
   if (u.papel === "cidadao") {
-    const pref = (() => { try { return localStorage.getItem("pavimentai.notif") !== "0"; } catch (e) { return true; } })();
-    const sw = h("input", { type: "checkbox", checked: pref, onchange: (e) => { try { localStorage.setItem("pavimentai.notif", e.target.checked ? "1" : "0"); } catch (x) { /* ignora */ } toast(e.target.checked ? "Notificações ativadas" : "Notificações desativadas"); } });
+    const suportaNotificacoes = typeof window.Notification !== "undefined";
+    const pref = suportaNotificacoes && Notification.permission === "granted" && notificacoesDoNavegadorAtivas();
+    const sw = h("input", {
+      type: "checkbox",
+      checked: pref,
+      disabled: !suportaNotificacoes,
+      onchange: async (e) => {
+        if (!e.target.checked) {
+          try { localStorage.setItem("pavimentai.notif", "0"); }
+          catch (x) { e.target.checked = true; toast("Não foi possível salvar essa preferência.", "erro"); return; }
+          toast("Alertas do navegador desativados.");
+          return;
+        }
+        try {
+          const permissao = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+          if (permissao !== "granted") {
+            e.target.checked = false;
+            localStorage.setItem("pavimentai.notif", "0");
+            toast("Permissão para notificações não concedida.", "erro");
+            return;
+          }
+          localStorage.setItem("pavimentai.notif", "1");
+          await sincronizarSino(false);
+          toast("Alertas do navegador ativados enquanto o PavimentAI estiver aberto.");
+        } catch (x) {
+          e.target.checked = false;
+          toast(x.message || "Não foi possível ativar os alertas do navegador.", "erro");
+        }
+      },
+    });
     blocos.push(h("div", { class: "cartao" },
       h("div", { class: "sessao-linha" },
-        h("div", { class: "linha" }, h("span", { html: ic("bell", 22) }), h("div", {}, h("h3", {}, "Notificações"), h("p", { class: "muted" }, "Escolha como deseja receber as notificações do PavimentAI."))),
+        h("div", { class: "linha" }, h("span", { html: ic("bell", 22) }), h("div", {}, h("h3", {}, "Notificações"), h("p", { class: "muted" }, suportaNotificacoes ? "Receba alertas do navegador enquanto o PavimentAI estiver aberto." : "Seu navegador não oferece alertas do sistema; as notificações continuam disponíveis no app."))),
         h("label", { class: "switch" }, sw, h("span", {})))));
   }
 
@@ -589,6 +712,7 @@ function alterarSenha() {
       onclick: async () => {
         try {
           await api("POST", "/auth/me/senha", { corpo: { senha_atual: atual.value, senha_nova: nova.value } });
+          pararMonitorNotificacoes();
           sessao.sair();
           toast("Senha alterada. Entre novamente.");
           location.hash = "#/entrar";
@@ -609,6 +733,7 @@ function excluirConta() {
       onclick: async () => {
         try {
           await api("DELETE", "/auth/me", { corpo: { senha: senha.value } });
+          pararMonitorNotificacoes();
           sessao.sair();
           toast("Conta encerrada.");
           location.hash = "#/entrar";
@@ -626,7 +751,10 @@ async function iniciar() {
     try { sessao.usuario = await api("GET", "/auth/eu"); }
     catch (e) { sessao.sair(); }
   }
-  if (sessao.logada) await carregarBase();
+  if (sessao.logada) {
+    await carregarBase();
+    iniciarMonitorNotificacoes();
+  }
   if (sessao.logada && (!location.hash || location.hash === "#")) location.hash = homeDo(sessao.papel);
   renderRota();
 }

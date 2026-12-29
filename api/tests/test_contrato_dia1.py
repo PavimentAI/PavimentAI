@@ -235,6 +235,19 @@ def test_total_correto_mesmo_alem_do_fim(mundo):
     assert corpo["total"] == 3 and corpo["itens"] == [] and corpo["deslocamento"] == 50
 
 
+def test_minhas_filtra_status_descartada(mundo, admin_conn):
+    id_oc = mundo["acess1"]
+    admin_conn.execute("UPDATE ocorrencias SET status = 'descartada' WHERE id_ocorrencia = %s", (id_oc,))
+    try:
+        r = mundo["client"].get("/ocorrencias/minhas?status=descartada&limite=1", headers=H(mundo, "ana"))
+        assert r.status_code == 200
+        corpo = r.json()
+        assert corpo["total"] == 1
+        assert [o["id_ocorrencia"] for o in corpo["itens"]] == [id_oc]
+    finally:
+        admin_conn.execute("UPDATE ocorrencias SET status = 'aberta' WHERE id_ocorrencia = %s", (id_oc,))
+
+
 def test_listas_da_gestao_usam_o_mesmo_envelope(mundo):
     for caminho in ("/gestao/ocorrencias", "/gestao/sinalizacoes", "/gestao/triagem"):
         r = mundo["client"].get(caminho + "?limite=10", headers=H(mundo, "gestor1"))

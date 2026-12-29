@@ -84,6 +84,7 @@ svg{flex:none}
 .avatar{width:36px;height:36px;border-radius:50%;background:#c9c6bb;color:var(--preto);display:grid;place-items:center;font-weight:700;font-size:13px}
 .sino{position:relative}
 .sino .ponto{position:absolute;top:-6px;right:-8px;background:var(--amarelo);color:var(--preto);font-size:11px;font-weight:800;border-radius:999px;min-width:18px;height:18px;display:grid;place-items:center;padding:0 4px}
+.sino .ponto[hidden],.acao [hidden]{display:none}
 .icone-btn{background:transparent;border:0;cursor:pointer;color:inherit;padding:6px;border-radius:10px;display:inline-grid;place-items:center}
 .icone-btn:hover{background:rgba(127,127,127,.15)}
 

@@ -21,8 +21,34 @@ function mapaPainel(opts) {
   let m = null;
   const camadaPins = L.layerGroup();
   const camadaClusters = L.layerGroup();
+  const camadaLocal = L.layerGroup();
+  let posicaoPendente = null;
   let feats = [];
   let lastReq = 0;
+
+  function focarPosicao(posicao) {
+    if (!m) {
+      posicaoPendente = posicao;
+      return;
+    }
+    const latlon = [posicao.latitude, posicao.longitude];
+    m.setView(latlon, 16);
+    camadaLocal.clearLayers();
+    L.circle(latlon, {
+      radius: Math.max(20, Math.min(posicao.precisao || 50, 1000)),
+      color: "#2878c8",
+      weight: 1,
+      fillColor: "#2878c8",
+      fillOpacity: 0.12,
+    }).addTo(camadaLocal);
+    L.circleMarker(latlon, {
+      radius: 7,
+      color: "#fff",
+      weight: 3,
+      fillColor: "#2878c8",
+      fillOpacity: 1,
+    }).bindPopup("Você está aqui").addTo(camadaLocal);
+  }
 
   function filtrar() {
     const lim = opts.periodoDias ? diasAtras(opts.periodoDias).getTime() : 0;
@@ -88,7 +114,13 @@ function mapaPainel(opts) {
     m = criarMapa(el, c.centro, c.zoom);
     camadaPins.addTo(m);
     camadaClusters.addTo(m);
+    camadaLocal.addTo(m);
     m.on("moveend", debounce(carregar, 400));
+    if (posicaoPendente) {
+      const posicao = posicaoPendente;
+      posicaoPendente = null;
+      focarPosicao(posicao);
+    }
     carregar();
   }, 0);
 
@@ -101,6 +133,7 @@ function mapaPainel(opts) {
       if (!m) return;
       if (on) carregarClusters(limitesMapa(m)); else camadaClusters.clearLayers();
     },
+    irPara: focarPosicao,
     mapa: () => m,
     filtrados: filtrar,
   };
@@ -567,20 +600,21 @@ rota("minhas", ["cidadao"], async () => {
   let pag = { deslocamento: 0, limite: 12 };
 
   const desenhar = async () => {
-    const r = await api("GET", "/ocorrencias/minhas", { query: { limite: pag.limite, deslocamento: pag.deslocamento } });
+    const r = await api("GET", "/ocorrencias/minhas", { query: { status: filtro.v === "descartadas" ? "descartada" : "todas", limite: pag.limite, deslocamento: pag.deslocamento } });
     const itens = r.itens.filter((o) => {
       const s = situacaoCidadao(o)[0];
       if (filtro.v === "todas") return true;
       if (filtro.v === "analise") return s === "Em análise";
       if (filtro.v === "atendimento") return s === "Em atendimento";
       if (filtro.v === "resolvidas") return s === "Resolvida";
+      if (filtro.v === "descartadas") return s === "Descartada";
       return true;
     });
     lista.replaceChildren(...(itens.length ? itens.map((o) => cartaoOcorrencia(o)) : [vazio("Nenhuma ocorrência nesta lista.", "list")]));
     paginaEl.replaceChildren(paginacao({ total: r.total, limite: pag.limite, deslocamento: pag.deslocamento, aoMudar: (d) => { pag.deslocamento = d; desenhar(); } }));
   };
-  const opcoes = [["todas", "Todas"], ["analise", "Em análise"], ["atendimento", "Em atendimento"], ["resolvidas", "Resolvidas"]];
-  barra.append(...opcoes.map(([v, t]) => h("button", { class: "chip " + (filtro.v === v ? "ativo" : ""), onclick: () => { filtro.v = v; barra.querySelectorAll(".chip").forEach((c) => c.classList.toggle("ativo", c.dataset.v === v)); desenhar(); }, "data-v": v }, t)));
+  const opcoes = [["todas", "Todas"], ["analise", "Em análise"], ["atendimento", "Em atendimento"], ["resolvidas", "Resolvidas"], ["descartadas", "Descartadas"]];
+  barra.append(...opcoes.map(([v, t]) => h("button", { class: "chip " + (filtro.v === v ? "ativo" : ""), onclick: () => { filtro.v = v; pag.deslocamento = 0; barra.querySelectorAll(".chip").forEach((c) => c.classList.toggle("ativo", c.dataset.v === v)); desenhar(); }, "data-v": v }, t)));
   await desenhar();
   return {
     titulo: "Minhas Ocorrências",
@@ -613,8 +647,10 @@ rota("ocorrencia/:id", ["cidadao"], async (p) => {
   const local = o.latitude && o.longitude ? h("div", { class: "mapa mapa-mini" }) : null;
   if (local) setTimeout(() => { const m = criarMapa(local, [o.latitude, o.longitude], 17); L.marker([o.latitude, o.longitude], { icon: pinIcone("amarelo", ic("pin", 16)) }).addTo(m); }, 0);
 
+  const btnSinalizar = o.status === "aberta"
+    ? h("button", { class: "btn btn-sec", onclick: () => abrirSinalizacao(o), html: ic("alert", 16) + "<span>Sinalizar</span>" })
+    : null;
   const acoes = [];
-  acoes.push(h("button", { class: "btn btn-sec", onclick: () => abrirSinalizacao(o), html: ic("alert", 16) + "<span>Sinalizar ocorrência</span>" }));
   if (o.status === "aberta" && fotos.length < LIMITE_FOTOS) {
     acoes.push(h("button", { class: "btn btn-pri", onclick: async () => {
       const cam = true;
@@ -643,7 +679,7 @@ rota("ocorrencia/:id", ["cidadao"], async (p) => {
               fotos[0] && imgs[0] ? h("img", { src: imgs[0], alt: "", style: { width: "100%", height: "220px", objectFit: "cover", borderRadius: "16px" } }) : h("div", { style: { height: "220px", borderRadius: "16px", background: "linear-gradient(135deg,#3a3a34,#1d1d1b)", display: "grid", placeItems: "center", color: "#f6c744" }, html: iconeTipo(o.tipo, 56) }),
               h("div", { class: "form", style: { gap: "10px" } },
                 h("h2", { style: { fontSize: "34px" } }, `#${o.id_ocorrencia}`),
-                h("div", { class: "linha" }, badge(rot, cor), badge(o.tipo === "acessibilidade" ? "Acessibilidade" : "Buraco", "preto")),
+                h("div", { class: "linha" }, badge(rot, cor), badge(o.tipo === "acessibilidade" ? "Acessibilidade" : "Buraco", "preto"), btnSinalizar),
                 h("div", { class: "linha", html: ic("pin", 16) + `<span>${o.latitude.toFixed(6)}, ${o.longitude.toFixed(6)}</span>` }),
                 h("div", { class: "linha", html: ic("calendar", 16) + `<span>${fmtData(o.criado_em)}</span>` })))),
           h("div", { class: "cartao" },
@@ -654,7 +690,7 @@ rota("ocorrencia/:id", ["cidadao"], async (p) => {
           h("div", { class: "grade g2" },
             h("div", { class: "cartao" }, h("h3", { html: ic("camera", 20) + "<span>Fotos enviadas</span>" }), fotos.length ? galeria : h("p", { class: "muted" }, "Nenhuma foto enviada.")),
             h("div", { class: "cartao" }, h("h3", { html: ic("pin", 20) + "<span>Localização</span>" }), local || h("p", { class: "muted" }, "Sem localização."))),
-          h("div", { class: "linha", style: { gap: "10px" } }, acoes)),
+          acoes.length ? h("div", { class: "linha", style: { gap: "10px" } }, acoes) : null),
         h("div", { class: "cartao cartao-escuro", style: { alignSelf: "start" } },
           h("h3", { style: { color: "#fff" } }, "Status atual"),
           linhaTempo)),
@@ -714,6 +750,29 @@ rota("mapa", ["cidadao"], async () => {
   const selPeriodo = h("select", { class: "entrada", onchange: (e) => { periodo.v = Number(e.target.value); mapaCtrl.atualizar(); } },
     [[7, "Últimos 7 dias"], [30, "Últimos 30 dias"], [90, "Últimos 90 dias"], [0, "Todo o período"]].map(([v, t]) => h("option", { value: v, selected: v === 30 }, t)));
   const toggleCl = h("label", { class: "check" }, h("input", { type: "checkbox", onchange: (e) => mapaCtrl.alternarClusters(e.target.checked) }), "Mostrar concentração de relatos");
+  const pertoDeMim = h("button", {
+    class: "btn btn-sec",
+    onclick: async () => {
+      if (!navigator.geolocation) {
+        toast("Este navegador não oferece acesso à localização.", "erro");
+        return;
+      }
+      pertoDeMim.disabled = true;
+      try {
+        const posicao = await lerGeolocalizacao();
+        if (!posicao) {
+          toast("Não foi possível obter sua localização. Verifique a permissão do navegador e tente novamente.", "erro");
+          return;
+        }
+        mapaCtrl.irPara(posicao);
+      } catch (e) {
+        toast(e.message, "erro");
+      } finally {
+        pertoDeMim.disabled = false;
+      }
+    },
+    html: ic("pin", 16) + "<span>Perto de mim</span>",
+  });
 
   mapaCtrl = mapaPainel({
     idArea: idAreaAtual(),
@@ -749,32 +808,95 @@ rota("mapa", ["cidadao"], async () => {
       h("div", { class: "grade g-tudo", style: { alignItems: "start" } },
         h("div", { class: "form", style: { gap: "10px" } },
           mapaCtrl.el,
-          h("div", { class: "linha", style: { justifyContent: "space-between" } }, toggleCl, info)),
+          h("div", { class: "linha mapa-acoes", style: { justifyContent: "space-between" } }, toggleCl, info, pertoDeMim)),
         h("div", { class: "form", style: { gap: "16px" } }, resumo, detalhe)),
     ),
   };
 }, { titulo: "Mapa da Cidade" });
 
-// ---------------------------------------------------------------- notificações (derivadas das suas ocorrências)
+// ---------------------------------------------------------------- notificações
+function atualizarIndicadorNotificacoes(total) {
+  if (typeof atualizarPontoSino === "function") {
+    atualizarPontoSino(total);
+    return;
+  }
+  if (typeof estado !== "undefined") estado.notificacoesNaoLidas = total;
+  const ponto = document.querySelector(".sino .ponto");
+  if (!ponto) return;
+  ponto.textContent = total > 99 ? "99+" : String(total);
+  ponto.hidden = total < 1;
+  const sino = ponto.closest(".sino");
+  if (sino) sino.setAttribute("aria-label", total ? `Notificações, ${total} não lidas` : "Notificações");
+}
+
 rota("notificacoes", ["cidadao"], async () => {
-  const r = await api("GET", "/ocorrencias/minhas", { query: { limite: 100 } });
-  const eventos = [];
-  r.itens.forEach((o) => {
-    eventos.push({ tipo: "confirmacao", t: "Ocorrência registrada com sucesso!", d: `Sua solicitação #${o.id_ocorrencia} foi registrada.`, data: o.criado_em, icone: "check", cor: "verde" });
-    if (o.verificada_em) eventos.push({ tipo: "atualizacao", t: "Atualização de status", d: `Sua ocorrência #${o.id_ocorrencia} entrou em atendimento.`, data: o.verificada_em, icone: "refresh", cor: "amarelo" });
-    if (o.status === "resolvida") eventos.push({ tipo: "confirmacao", t: "Ocorrência resolvida", d: `Sua solicitação #${o.id_ocorrencia} foi resolvida. Obrigado por contribuir!`, data: null, icone: "check", cor: "verde" });
-    if (o.status === "descartada") eventos.push({ tipo: "aviso", t: "Ocorrência descartada", d: `A solicitação #${o.id_ocorrencia} foi descartada pela gestão.`, data: null, icone: "info", cor: "azul" });
-    if (o.status === "duplicada") eventos.push({ tipo: "aviso", t: "Ocorrência duplicada", d: `A solicitação #${o.id_ocorrencia} foi unida a outra ocorrência.`, data: null, icone: "info", cor: "azul" });
+  const [avisosApi, minhas] = await Promise.all([
+    api("GET", "/notificacoes", { query: { limite: 100 } }),
+    api("GET", "/ocorrencias/minhas", { query: { limite: 100 } }),
+  ]);
+  const eventosApi = avisosApi.itens.map((n) => ({
+    tipo: n.status_novo === "resolvida" ? "confirmacao" : n.status_novo === "aberta" ? "atualizacao" : "aviso",
+    t: n.status_novo === "aberta" ? "Ocorrência reaberta" : `Ocorrência ${ROTULO_STATUS[n.status_novo] || n.status_novo.toLowerCase()}`,
+    d: n.mensagem,
+    data: n.criado_em,
+    icone: n.status_novo === "resolvida" ? "check" : n.status_novo === "aberta" ? "refresh" : "info",
+    cor: n.status_novo === "resolvida" ? "verde" : n.status_novo === "aberta" ? "amarelo" : "azul",
+    avisoApi: n,
+  }));
+  const statusApi = new Set(avisosApi.itens.map((n) => `${n.id_ocorrencia}:${n.status_novo}`));
+  const eventosDerivados = [];
+  minhas.itens.forEach((o) => {
+    eventosDerivados.push({ tipo: "confirmacao", t: "Ocorrência registrada com sucesso!", d: `Sua solicitação #${o.id_ocorrencia} foi registrada.`, data: o.criado_em, icone: "check", cor: "verde" });
+    if (o.verificada_em) eventosDerivados.push({ tipo: "atualizacao", t: "Atualização de status", d: `Sua ocorrência #${o.id_ocorrencia} entrou em atendimento.`, data: o.verificada_em, icone: "refresh", cor: "amarelo" });
+    if (o.status === "resolvida" && !statusApi.has(`${o.id_ocorrencia}:resolvida`)) eventosDerivados.push({ tipo: "confirmacao", t: "Ocorrência resolvida", d: `Sua solicitação #${o.id_ocorrencia} foi resolvida. Obrigado por contribuir!`, data: null, icone: "check", cor: "verde" });
+    if (o.status === "descartada" && !statusApi.has(`${o.id_ocorrencia}:descartada`)) eventosDerivados.push({ tipo: "aviso", t: "Ocorrência descartada", d: `Sua solicitação #${o.id_ocorrencia} foi descartada pela gestão.`, data: null, icone: "info", cor: "azul" });
+    if (o.status === "duplicada" && !statusApi.has(`${o.id_ocorrencia}:duplicada`)) eventosDerivados.push({ tipo: "aviso", t: "Ocorrência duplicada", d: `Sua solicitação #${o.id_ocorrencia} foi unida a outra ocorrência.`, data: null, icone: "info", cor: "azul" });
   });
-  eventos.sort((a, b) => new Date(b.data || 0) - new Date(a.data || 0));
+  const eventos = [...eventosApi, ...eventosDerivados].sort((a, b) => new Date(b.data || 0) - new Date(a.data || 0));
+  let naoLidas = avisosApi.nao_lidas;
+  atualizarIndicadorNotificacoes(naoLidas);
   const filtro = { v: "todas" };
   const lista = h("div", { class: "lista" });
+  const marcarTodas = h("button", {
+    class: "btn btn-sec",
+    hidden: naoLidas === 0,
+    onclick: async () => {
+      marcarTodas.disabled = true;
+      try {
+        await api("POST", "/notificacoes/lidas");
+        eventosApi.forEach((e) => { e.avisoApi.lida_em = e.avisoApi.lida_em || new Date().toISOString(); });
+        naoLidas = 0;
+        marcarTodas.hidden = true;
+        atualizarIndicadorNotificacoes(0);
+        pintar();
+      } catch (e) {
+        toast(e.message, "erro");
+      } finally {
+        marcarTodas.disabled = false;
+      }
+    },
+    html: ic("check", 16) + "<span>Marcar todas como lidas</span>",
+  });
   const pintar = () => {
     const sel = eventos.filter((e) => filtro.v === "todas" || (filtro.v === "confirmacoes" && e.tipo === "confirmacao") || (filtro.v === "atualizacoes" && e.tipo === "atualizacao") || (filtro.v === "avisos" && e.tipo === "aviso"));
-    lista.replaceChildren(...(sel.length ? sel.map((e) => h("div", { class: "item", style: { cursor: "default" } },
+    lista.replaceChildren(...(sel.length ? sel.map((e) => h("div", { class: "item", style: { cursor: "default", opacity: e.avisoApi && e.avisoApi.lida_em ? 0.72 : 1 } },
       h("div", { class: "ico-redondo ico-" + e.cor, html: ic(e.icone, 22) }),
       h("div", { class: "corpo" }, h("div", { class: "titulo" }, e.t), h("div", { class: "sub" }, e.d), e.data ? h("div", { class: "sub", html: ic("calendar", 13) + `<span> ${fmtData(e.data)}</span>` }) : null),
-      h("span", { class: "tag", style: { alignSelf: "flex-start" } }, e.tipo === "confirmacao" ? "Confirmação" : e.tipo === "atualizacao" ? "Atualização" : "Aviso"))) : [vazio("Nenhuma notificação por enquanto.", "bell")]));
+      h("span", { class: "tag", style: { alignSelf: "flex-start" } }, e.tipo === "confirmacao" ? "Confirmação" : e.tipo === "atualizacao" ? "Atualização" : "Aviso"),
+      e.avisoApi && !e.avisoApi.lida_em ? h("button", {
+        class: "btn btn-sec btn-peq",
+        onclick: async () => {
+          try {
+            const lida = await api("POST", `/notificacoes/${e.avisoApi.id_notificacao}/lida`);
+            e.avisoApi.lida_em = lida.lida_em;
+            naoLidas = Math.max(0, naoLidas - 1);
+            marcarTodas.hidden = naoLidas === 0;
+            atualizarIndicadorNotificacoes(naoLidas);
+            pintar();
+          } catch (x) { toast(x.message, "erro"); }
+        },
+        html: "<span>Marcar lida</span>",
+      }) : null)) : [vazio("Nenhuma notificação por enquanto.", "bell")]));
     document.querySelectorAll("[data-filtro-not]").forEach((c) => c.classList.toggle("ativo", c.dataset.filtroNot === filtro.v));
   };
   const chips = [["todas", "Todas", eventos.length], ["confirmacoes", "Confirmações", eventos.filter((e) => e.tipo === "confirmacao").length], ["atualizacoes", "Atualizações", eventos.filter((e) => e.tipo === "atualizacao").length], ["avisos", "Avisos", eventos.filter((e) => e.tipo === "aviso").length]];
@@ -782,10 +904,11 @@ rota("notificacoes", ["cidadao"], async () => {
   return {
     titulo: "Notificações",
     sub: "Acompanhe as atualizações das suas solicitações.",
+    acoes: [marcarTodas],
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
       h("div", { class: "filtros" }, chips.map(([v, t, n]) => h("button", { class: "chip", "data-filtro-not": v, onclick: () => { filtro.v = v; pintar(); } }, `${t} (${n})`))),
       lista,
-      h("p", { class: "ajuda" }, "As notificações são geradas a partir do andamento das suas ocorrências.")),
+      h("p", { class: "ajuda" }, "Avisos da gestão ficam salvos na sua conta; atualizações de andamento também aparecem aqui.")),
   };
 }, { titulo: "Notificações" });
 
@@ -815,15 +938,27 @@ rota("notificacoes", ["cidadao"], async () => {
 
   // endereço a partir das coordenadas (OpenStreetMap), guardado no navegador
   async function endereco(el, lat, lon) {
-    const chave = `pavimentai.end.${lat},${lon}`;
+    const chave = `pavimentai.end.v2.${lat},${lon}`;
     let texto = ler(chave);
     if (!texto) {
       try {
         const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=pt-BR&lat=${lat}&lon=${lon}`);
-        const a = (await r.json()).address || {};
-        texto = [[a.road, a.house_number].filter(Boolean).join(", "), a.suburb || a.neighbourhood].filter(Boolean).join(" - ");
+        if (!r.ok) throw new Error(`Consulta de endereço retornou HTTP ${r.status}.`);
+        const dados = await r.json();
+        const a = dados.address || {};
+        texto = dados.display_name || [
+          [a.road || a.residential || a.pedestrian, a.house_number].filter(Boolean).join(", "),
+          a.suburb || a.neighbourhood || a.quarter,
+          a.city || a.town || a.village || a.municipality,
+          a.state,
+          a.postcode && `CEP ${a.postcode}`,
+          a.country,
+        ].filter(Boolean).join(", ");
         if (texto) gravar(chave, texto);
-      } catch (e) { return; } // sem resposta: ficam as coordenadas
+      } catch (e) {
+        console.warn("Não foi possível obter o endereço da ocorrência.", e);
+        return;
+      }
     }
     if (texto) { el.textContent = texto; el.title = "Endereço aproximado © OpenStreetMap"; }
   }
