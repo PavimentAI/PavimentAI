@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     dias_troca_residencia: int = 30  # o cidadão só pode trocar a cidade de residência a cada X dias
 
     # Antifraude das fotos de cidadãos
+    exigir_foto: bool = True  # ocorrência só é registrada junto com uma foto
     janela_foto_min: int = 15  # a foto só vale até X minutos depois de registrar a ocorrência
     raio_foto_m: int = 100     # o aparelho precisa estar a menos de X metros da ocorrência
 

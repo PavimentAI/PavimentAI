@@ -430,7 +430,7 @@ function passoFotos() {
     h("div", { class: "cartao" },
       h("p", { class: "muted", style: { marginBottom: "12px" } }, `Envie até ${LIMITE_FOTOS} fotos (${wiz.fotos.length}/${LIMITE_FOTOS}). A foto da câmera precisa ser tirada no local, com a localização do aparelho. A foto da galeria precisa ter data e localização gravadas, de até 7 dias atrás.`),
       grade),
-    botoesPasso({ voltar: () => irPasso(2), proximo: () => irPasso(4), textoProximo: "Próximo" }));
+    botoesPasso({ voltar: () => irPasso(2), proximo: () => { if (!wiz.fotos.length) { toast("Adicione pelo menos uma foto do problema.", "erro"); return; } irPasso(4); }, textoProximo: "Próximo" }));
 }
 
 async function adicionarFoto(camera) {
@@ -514,7 +514,7 @@ function passoConfirmar() {
         h("div", { class: "form", style: { gap: "12px" } }, linhas.map(([k, v]) => h("div", {}, h("div", { class: "muted", style: { fontSize: "13px" } }, k), h("b", {}, v))))),
       h("div", { class: "cartao" },
         h("h3", {}, "Fotos"),
-        wiz.fotos.length ? h("div", { class: "fotos" }, wiz.fotos.map((f) => h("img", { class: "foto", src: f.url, alt: "", style: { objectFit: "cover", width: "100%", height: "100%" } }))) : h("p", { class: "muted" }, "Nenhuma foto enviada. Você pode adicionar fotos depois, em até 15 minutos."))),
+        wiz.fotos.length ? h("div", { class: "fotos" }, wiz.fotos.map((f) => h("img", { class: "foto", src: f.url, alt: "", style: { objectFit: "cover", width: "100%", height: "100%" } }))) : h("p", { class: "muted" }, "Nenhuma foto. Volte à etapa Fotos para adicionar uma."))),
     h("div", { class: "linha", style: { justifyContent: "space-between", marginTop: "10px" } },
       h("button", { class: "btn btn-sec", onclick: () => irPasso(4), html: ic("arrow-left", 18) + "<span>Voltar</span>" }),
       btnEnviar));
@@ -522,6 +522,7 @@ function passoConfirmar() {
 
 async function enviarOcorrencia(criarMesmoAssim, btn) {
   if (wiz.enviando) return;
+  if (!wiz.fotos.length) { toast("Adicione pelo menos uma foto do problema.", "erro"); irPasso(3); return; }
   wiz.enviando = true;
   if (btn) btn.disabled = true;
   const tipo = tiposCache.find((t) => t.codigo === wiz.tipo) || {};
@@ -535,13 +536,20 @@ async function enviarOcorrencia(criarMesmoAssim, btn) {
   if (wiz.descricao.trim()) corpo.descricao = wiz.descricao.trim();
   if (tipo.usa_gravidade) corpo.gravidade = wiz.gravidade;
   try {
-    const o = await api("POST", "/ocorrencias", { corpo });
-    const falhas = [];
-    for (const f of wiz.fotos) {
+    const formFoto = (f) => {
       const fd = new FormData();
       fd.append("arquivo", f.arquivo, f.arquivo.name || "foto.jpg");
       fd.append("fonte", f.fonte);
       if (f.fonte === "camera") { fd.append("latitude", String(f.lat)); fd.append("longitude", String(f.lon)); }
+      return fd;
+    };
+    // A primeira foto vai junto com os dados: se for recusada, nada é registrado.
+    const primeira = formFoto(wiz.fotos[0]);
+    primeira.append("dados", JSON.stringify(corpo));
+    const o = await api("POST", "/ocorrencias/com-foto", { arquivo: primeira });
+    const falhas = [];
+    for (const f of wiz.fotos.slice(1)) {
+      const fd = formFoto(f);
       try { await api("POST", `/ocorrencias/${o.id_ocorrencia}/fotos`, { arquivo: fd }); }
       catch (e) { falhas.push(e.message); }
     }
@@ -555,6 +563,7 @@ async function enviarOcorrencia(criarMesmoAssim, btn) {
       h("div", { class: "ico-redondo ico-verde", style: { width: "76px", height: "76px", margin: "0 auto 14px" }, html: ic("check", 40) }),
       h("h2", { style: { fontSize: "28px" } }, "Ocorrência registrada!"),
       h("p", { class: "muted", style: { margin: "8px 0 18px" } }, `Protocolo #${id}. Acompanhe o andamento pelo aplicativo.`),
+      h("p", { style: { marginBottom: "18px" } }, o.mensagem_ia),
       falhas.length ? h("div", { class: "alerta-card", style: { textAlign: "left", marginBottom: "16px" } }, h("span", { html: ic("alert", 20) }), h("div", {}, h("b", {}, "Algumas fotos não foram enviadas:"), h("div", { class: "ajuda" }, falhas.join(" ")))) : null,
       h("div", { class: "linha", style: { justifyContent: "center" } },
         h("a", { class: "btn btn-pri", href: "#/ocorrencia/" + id, html: ic("pin", 18) + "<span>Acompanhar ocorrência</span>" }),

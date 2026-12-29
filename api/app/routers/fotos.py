@@ -354,7 +354,7 @@ def enviar_foto(
         destino.unlink(missing_ok=True)
         raise
 
-    return _foto_out({**m, "finalidade": finalidade})
+    return {**_foto_out({**m, "finalidade": finalidade}), "analise": analise}
 
 
 @router.get("/ocorrencias/{id_ocorrencia}/fotos", response_model=list[FotoOut])

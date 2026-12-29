@@ -16,6 +16,8 @@ import pytest
 
 # Nos testes a conferência automática de clusters fica desligada: ela mexeria no banco no meio dos testes.
 os.environ.setdefault("ALERTA_CLUSTER_INTERVALO_MIN", "0")
+# Os testes antigos criam ocorrências sem foto; test_foto_obrigatoria.py religa a regra.
+os.environ.setdefault("EXIGIR_FOTO", "false")
 
 # Se o ultralytics (YOLO) não estiver instalado, usa um substituto: estes testes não rodam a IA.
 try:

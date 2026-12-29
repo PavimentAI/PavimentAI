@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import StringConstraints
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, UploadFile
+from pydantic import StringConstraints, ValidationError
 
 from .. import auditoria
 from ..config import settings
@@ -14,7 +14,15 @@ from ..deps import (
     usuario_opcional,
 )
 from ..paginacao import paginar
-from ..schemas import ClustersOut, OcorrenciaIn, OcorrenciaOut, PaginaOcorrencias
+from ..schemas import (
+    ClustersOut,
+    OcorrenciaComFotoOut,
+    OcorrenciaIn,
+    OcorrenciaOut,
+    PaginaOcorrencias,
+)
+from ..servico_yolo import mensagem_ia
+from .fotos import enviar_foto
 
 router = APIRouter(prefix="/ocorrencias", tags=["Ocorrências"])
 
@@ -117,7 +125,17 @@ def _checar_area_de_atendimento(conn, lat: float, lon: float) -> tuple[int | Non
     return r["id_area"], r["exige_residencia"]
 
 
-@router.post("", response_model=OcorrenciaOut, status_code=201)
+def bloquear_sem_foto():
+    if settings.exigir_foto:
+        raise HTTPException(422, "Envie uma foto para registrar a ocorrência (use /ocorrencias/com-foto).")
+
+
+@router.post(
+    "",
+    response_model=OcorrenciaOut,
+    status_code=201,
+    dependencies=[Depends(bloquear_sem_foto)],
+)
 def criar(dados: OcorrenciaIn, u=Depends(usuario_atual), conn=Depends(get_conn)):
     """Registra uma ocorrência. Se já houver uma aberta por perto, avisa (409)."""
     _checar_tipo(conn, dados)
@@ -225,6 +243,41 @@ def criar(dados: OcorrenciaIn, u=Depends(usuario_atual), conn=Depends(get_conn))
         {"tipo": dados.tipo, "ignorou_aviso_duplicidade": dados.criar_mesmo_assim},
     )
     return o
+
+
+@router.post("/com-foto", response_model=OcorrenciaComFotoOut, status_code=201)
+def criar_com_foto(
+    dados: Annotated[str, Form(description="JSON com os dados da ocorrência")],
+    arquivo: Annotated[UploadFile, File(description="Foto que comprova o problema")],
+    fonte: Annotated[Literal["camera", "galeria"], Form()] = "camera",
+    latitude: Annotated[float | None, Form(ge=-90, le=90)] = None,
+    longitude: Annotated[float | None, Form(ge=-180, le=180)] = None,
+    u=Depends(usuario_atual),
+    conn=Depends(get_conn),
+):
+    """Registra ocorrência e foto juntas. Se a foto for recusada, nada é salvo."""
+    try:
+        entrada = OcorrenciaIn.model_validate_json(dados)
+    except ValidationError:
+        raise HTTPException(422, "Dados da ocorrência inválidos.")
+
+    # Mesma conexão = mesma transação: um erro na foto desfaz também a ocorrência.
+    o = criar(entrada, u=u, conn=conn)
+    foto = enviar_foto(
+        o["id_ocorrencia"],
+        arquivo=arquivo,
+        fonte=fonte,
+        latitude=latitude,
+        longitude=longitude,
+        momento="registro",
+        u=u,
+        conn=conn,
+    )
+    atual = conn.execute(
+        f"SELECT {COLUNAS} FROM ocorrencias WHERE id_ocorrencia = %s",
+        (o["id_ocorrencia"],),
+    ).fetchone()
+    return {**atual, "mensagem_ia": mensagem_ia(foto["analise"])}
 
 
 @router.get("/mapa")

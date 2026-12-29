@@ -203,6 +203,10 @@ class OcorrenciaOut(BaseModel):
     verificacao: str | None = None
 
 
+class OcorrenciaComFotoOut(OcorrenciaOut):
+    mensagem_ia: str
+
+
 class PaginaOcorrencias(BaseModel):
     total: int
     limite: int

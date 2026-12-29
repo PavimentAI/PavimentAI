@@ -132,6 +132,20 @@ def analisar_imagem(dados_jpeg: bytes) -> dict:
     }
 
 
+def mensagem_ia(analise: dict | None) -> str:
+    """Texto mostrado a quem registrou, explicando o que a IA viu na foto."""
+    if analise is None:
+        return "Foto recebida. Este registro não passa pela análise automática."
+    certeza = round(analise["melhor_confianca"] * 100)
+    gravidade = analise["pior_gravidade"]
+    if analise["veredito"] == "confirmada":
+        inicio = "A IA identificou um buraco na foto"
+    else:
+        inicio = "A IA viu um possível buraco na foto, mas sem certeza suficiente"
+    extra = f", gravidade estimada: {gravidade}" if gravidade else ""
+    return f"{inicio} (certeza do modelo: {certeza}%{extra})."
+
+
 def analisar_foto(caminho: str) -> dict:
     """Versão para testes no terminal (usada pelo testar_modelo.py)."""
     return analisar_imagem(Path(caminho).read_bytes())
