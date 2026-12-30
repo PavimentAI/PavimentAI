@@ -424,3 +424,17 @@ def baixar_foto(
         media_type=m["tipo_mime"],
         headers={"Cache-Control": "public, max-age=86400" if publica else "private, max-age=3600"},
     )
+
+@router.post("/fotos/ler-local")
+def ler_local(arquivo: Annotated[UploadFile, File()], u=Depends(usuario_atual)):
+    """Devolve o local gravado na foto. Não salva nada."""
+    dados = arquivo.file.read(MAX_BYTES_ENTRADA + 1)
+    if len(dados) > MAX_BYTES_ENTRADA:
+        raise HTTPException(413, "Foto grande demais.")
+    try:
+        img = processar(dados)
+    except ImagemInvalida:
+        raise HTTPException(415, "Arquivo inválido. Envie uma imagem JPEG, PNG ou WEBP.")
+    if img.gps is None:
+        raise HTTPException(422, "Esta foto não tem localização gravada.")
+    return {"latitude": img.gps[0], "longitude": img.gps[1]}

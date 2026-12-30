@@ -312,7 +312,7 @@ async function limparRascunhoRegistro() {
 }
 window.limparRascunhoRegistro = limparRascunhoRegistro;
 
-const PASSOS = ["Tipo de Problema", "Descrição", "Fotos", "Localização", "Confirmar"];
+const PASSOS = ["Fotos", "Tipo de Problema", "Descrição", "Localização", "Confirmar"];
 function barraPassos() {
   return h("div", { class: "passos", role: "list" },
     PASSOS.flatMap((nome, i) => {
@@ -339,9 +339,10 @@ function botoesPasso({ voltar, proximo, textoProximo = "Próximo", desativado = 
 }
 
 async function montarPasso() {
-  if (wiz.passo === 1) return passoTipo();
-  if (wiz.passo === 2) return passoDescricao();
-  if (wiz.passo === 3) return passoFotos();
+  if (!tiposCache) tiposCache = await api("GET", "/ocorrencias/tipos", { semAuth: true });
+  if (wiz.passo === 1) return passoFotos();
+  if (wiz.passo === 2) return passoTipo();
+  if (wiz.passo === 3) return passoDescricao();
   if (wiz.passo === 4) return passoLocal();
   return passoConfirmar();
 }
@@ -351,7 +352,7 @@ async function passoTipo() {
   const cartoes = tiposCache.map((t) => {
     const sel = wiz.tipo === t.codigo;
     return h("label", { class: "cartao", style: { cursor: "pointer", padding: 0, overflow: "hidden", border: sel ? "2px solid var(--amarelo)" : "1px solid rgba(29,29,27,.06)" } },
-      h("input", { type: "radio", name: "tipo", value: t.codigo, class: "sr", checked: sel, onchange: () => { wiz.tipo = t.codigo; wiz.categoria = null; salvarRascunhoRegistro(); irPasso(1); } }),
+      h("input", { type: "radio", name: "tipo", value: t.codigo, class: "sr", checked: sel, onchange: () => { wiz.tipo = t.codigo; wiz.categoria = null; salvarRascunhoRegistro(); irPasso(2); } }),
       h("div", { style: { height: "150px", background: t.codigo === "acessibilidade" ? "linear-gradient(135deg,#f6c744,#e0a811)" : "linear-gradient(135deg,#3a3a34,#1d1d1b)", display: "grid", placeItems: "center", color: t.codigo === "acessibilidade" ? "#1d1d1b" : "#f6c744" } },
         h("span", { html: iconeTipo(t.codigo, 56) })),
       h("div", { style: { padding: "14px 16px", textAlign: "center" } },
@@ -363,7 +364,7 @@ async function passoTipo() {
     barraPassos(),
     h("div", { style: { textAlign: "center" } }, h("h2", { style: { fontSize: "26px" } }, "Qual é o tipo do problema?"), h("p", { class: "muted" }, "Selecione a opção que melhor descreve a ocorrência:")),
     h("div", { class: "grade g2", style: { maxWidth: "820px", margin: "0 auto", width: "100%" } }, cartoes),
-    botoesPasso({ proximo: () => irPasso(2), desativado: !wiz.tipo }));
+    botoesPasso({ voltar: () => irPasso(1), proximo: () => irPasso(3), desativado: !wiz.tipo }));
 }
 
 function passoDescricao() {
@@ -391,7 +392,7 @@ function passoDescricao() {
   const ok = () => {
     if (tipo && tipo.categorias && tipo.categorias.length && !wiz.categoria) { toast("Escolha o tipo de problema de acessibilidade.", "erro"); return; }
     if (wiz.categoria === "outro" && !wiz.descricao.trim()) { toast("Descreva o problema para a opção Outro.", "erro"); return; }
-    irPasso(3);
+    irPasso(4);
   };
   return h("div", { class: "form", style: { gap: "18px" } },
     barraPassos(),
@@ -399,7 +400,7 @@ function passoDescricao() {
     h("div", { class: "grade g2", style: { alignItems: "start" } },
       h("div", { class: "cartao", style: { padding: 0, overflow: "hidden", minHeight: "180px", display: "grid", placeItems: "center", background: "linear-gradient(135deg,#3a3a34,#1d1d1b)" } }, h("span", { html: iconeTipo(wiz.tipo, 72), style: { color: "#f6c744" } })),
       h("div", { class: "form", style: { gap: "16px" } }, bloco)),
-    botoesPasso({ voltar: () => irPasso(1), proximo: ok }));
+    botoesPasso({ voltar: () => irPasso(2), proximo: ok }));
 }
 
 function passoFotos() {
@@ -413,7 +414,7 @@ function passoFotos() {
           if (db && removida) db.transaction("fotos", "readwrite").objectStore("fotos").delete(removida.id);
         }).catch(() => {});
         salvarRascunhoRegistro();
-        irPasso(3);
+        irPasso(1);
       }, html: ic("x", 14) }),
       h("span", { class: "tag", style: { position: "absolute", left: "6px", bottom: "6px", padding: "2px 8px", fontSize: "11px" } }, f.fonte === "camera" ? "Câmera" : "Galeria"))),
     wiz.fotos.length < LIMITE_FOTOS ? h("button", {
@@ -430,7 +431,7 @@ function passoFotos() {
     h("div", { class: "cartao" },
       h("p", { class: "muted", style: { marginBottom: "12px" } }, `Envie até ${LIMITE_FOTOS} fotos (${wiz.fotos.length}/${LIMITE_FOTOS}). A foto da câmera precisa ser tirada no local, com a localização do aparelho. A foto da galeria precisa ter data e localização gravadas, de até 7 dias atrás.`),
       grade),
-    botoesPasso({ voltar: () => irPasso(2), proximo: () => { if (!wiz.fotos.length) { toast("Adicione pelo menos uma foto do problema.", "erro"); return; } irPasso(4); }, textoProximo: "Próximo" }));
+    botoesPasso({ proximo: () => { if (!wiz.fotos.length) { toast("Adicione pelo menos uma foto do problema.", "erro"); return; } irPasso(2); }, textoProximo: "Próximo" }));
 }
 
 async function adicionarFoto(camera) {
@@ -442,10 +443,18 @@ async function adicionarFoto(camera) {
     if (!g) { toast("Ative a localização do celular para registrar a foto no local.", "erro"); return; }
     lat = g.latitude; lon = g.longitude;
   }
+    if (!camera) {
+    const fd = new FormData();
+    fd.append("arquivo", arq, arq.name || "foto.jpg");
+    try {
+      const local = await api("POST", "/fotos/ler-local", { arquivo: fd });
+      lat = local.latitude; lon = local.longitude;
+    } catch (e) { toast(e.message, "erro"); return; }
+  }
   const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   wiz.fotos.push({ id, arquivo: arq, fonte: camera ? "camera" : "galeria", lat, lon, url: URL.createObjectURL(arq) });
   salvarRascunhoRegistro();
-  irPasso(3);
+  irPasso(1);
 }
 
 async function verificarProximas() {
@@ -487,6 +496,13 @@ async function verificarProximas() {
   });
 }
 
+const LIMITE_PINO_M = 50;
+
+const longeDaFoto = (mapa, lat, lon) => {
+  const ref = wiz.fotos.find((f) => f.lat != null);
+  return !!ref && mapa.distance([ref.lat, ref.lon], [lat, lon]) > LIMITE_PINO_M;
+};
+
 function passoLocal() {
   const mapaEl = h("div", { class: "mapa mapa-alto", style: { height: "360px" } });
   const coordsTxt = h("p", { class: "ajuda" });
@@ -501,7 +517,16 @@ function passoLocal() {
       mapa = criarMapa(mapaEl, centro, zoom);
       marcador = L.marker(centro, { draggable: true, icon: pinIcone("preto", "") });
       marcador.addTo(mapa);
-      const ponto = (ll) => { wiz.local = { lat: ll.lat, lon: ll.lng }; salvarRascunhoRegistro(); atualizarTxt(); };
+            const ponto = (ll) => {
+        if (longeDaFoto(mapa, ll.lat, ll.lng)) {
+          toast(`O pino só pode ficar a até ${LIMITE_PINO_M} m de onde a foto foi tirada.`, "erro");
+          marcador.setLatLng([wiz.local.lat, wiz.local.lon]);
+          return;
+        }
+        wiz.local = { lat: ll.lat, lon: ll.lng }; salvarRascunhoRegistro(); atualizarTxt();
+      };
+      const ref = wiz.fotos.find((f) => f.lat != null);
+      if (ref && (!wiz.local || longeDaFoto(mapa, wiz.local.lat, wiz.local.lon))) wiz.local = { lat: ref.lat, lon: ref.lon };
       if (!wiz.local) ponto(L.latLng(centro));
       marcador.setLatLng([wiz.local.lat, wiz.local.lon]);
       mapa.setView([wiz.local.lat, wiz.local.lon], Math.max(zoom, 16));
@@ -518,6 +543,7 @@ function passoLocal() {
   const usarGps = async () => {
     const g = await lerGeolocalizacao();
     if (!g) { toast("Não consegui sua localização. Escolha o ponto no mapa.", "erro"); return; }
+    if (mapa && longeDaFoto(mapa, g.latitude, g.longitude)) { toast("Você está longe de onde a foto foi tirada.", "erro"); return; }
     wiz.local = { lat: g.latitude, lon: g.longitude };
     salvarRascunhoRegistro();
     if (mapa && marcador) { marcador.setLatLng([g.latitude, g.longitude]); mapa.setView([g.latitude, g.longitude], 17); }
@@ -561,7 +587,7 @@ function passoConfirmar() {
 
 async function enviarOcorrencia(criarMesmoAssim, btn) {
   if (wiz.enviando) return;
-  if (!wiz.fotos.length) { toast("Adicione pelo menos uma foto do problema.", "erro"); irPasso(3); return; }
+  if (!wiz.fotos.length) { toast("Adicione pelo menos uma foto do problema.", "erro"); irPasso(1); return; }
   wiz.enviando = true;
   if (btn) btn.disabled = true;
   const tipo = tiposCache.find((t) => t.codigo === wiz.tipo) || {};
