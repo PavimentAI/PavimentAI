@@ -3,6 +3,9 @@
 const COR_TIPO = { buraco: "#d9453d", acessibilidade: "#f6c744" };
 const ROTULO_TIPO_CURTO = (t) => (t === "acessibilidade" ? "Acessibilidade" : t === "buraco" ? "Buraco" : t);
 
+const ROTULO_CLASSE = { buraco: "Buraco", pothole: "Buraco" };
+const rotuloClasse = (c) => (c ? ROTULO_CLASSE[String(c).toLowerCase()] || c : "Classe não informada");
+
 function gravBadge(g) {
   if (!g) return badge("Sem classificação", "cinza");
   const [txt, cor] = ROTULO_GRAV[g] || [g, "cinza"];
@@ -161,7 +164,7 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
 
   const cabec = h("div", { class: "grade g4", style: { gridTemplateColumns: "repeat(4,minmax(0,1fr))" } },
     h("div", { class: "cartao" }, h("div", { class: "rotulo-campo" }, "Tipo de problema"), h("div", { class: "linha", style: { marginTop: "6px" } }, h("span", { html: iconeTipo(o.tipo, 22) }), h("b", {}, ROTULO_TIPO_CURTO(o.tipo)))),
-    h("div", { class: "cartao" }, h("div", { class: "rotulo-campo" }, "Gravidade"), h("div", { style: { marginTop: "6px" } }, gravBadge(o.gravidade))),
+    h("div", { class: "cartao" }, h("div", { class: "rotulo-campo" }, "Gravidade"), h("div", { style: { marginTop: "6px" } }, gravBadge(o.gravidade)), o.gravidade && !o.gravidade_verificada ? h("div", { class: "ajuda" }, "Ainda não verificada pela gestão") : null),
     h("div", { class: "cartao" }, h("div", { class: "rotulo-campo" }, "Data do registro"), h("b", { style: { display: "block", marginTop: "6px" } }, fmtData(o.criado_em))),
     h("div", { class: "cartao" }, h("div", { class: "rotulo-campo" }, "Status"), h("div", { style: { marginTop: "6px" } }, badge(rot, cor))));
 
@@ -225,10 +228,11 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
 
   // ---- fotos, detecções e histórico
   const galeria = fotosImg.length ? h("div", { class: "fotos" }, fotosImg.map((f, i) => f.src ? h("button", { class: "foto", style: { border: 0, padding: 0, cursor: "pointer" }, onclick: () => modal({ titulo: `Foto ${i + 1}`, corpo: h("img", { src: f.src, class: "card-foto-ampliada", alt: "" }) }) }, h("img", { src: f.src, alt: "" })) : null)) : h("p", { class: "muted" }, "Nenhuma foto enviada.");
-  const detec = (o.deteccoes_ia || []).map((d) => h("div", { class: "linha" }, h("span", {}, d.classe || d.rotulo || "Detecção"), h("b", {}, d.confianca !== undefined ? fmtPct(d.confianca * 100) : "")));
+  const detec = (o.deteccoes_ia || []).map((d) => h("div", { class: "linha" }, h("span", {}, rotuloClasse(d.classe_detectada)), h("b", {}, d.confianca !== undefined ? fmtPct(d.confianca * 100) : "")));
   const hist = (o.historico || []).map((x) => h("div", { class: "ev" },
     h("div", { class: "bola on" }),
-    h("div", { class: "txt" }, h("b", {}, x.criado_em ? fmtData(x.criado_em) : ""), h("span", { class: "muted" }, " — "), ROTULO_STATUS[x.status_novo] ? "Status: " + ROTULO_STATUS[x.status_novo] : (x.status_novo || "Atualização"), x.justificativa ? h("div", { class: "ajuda" }, x.justificativa) : null)));
+    h("div", { class: "txt" }, h("b", {}, fmtData(x.alterado_em)), h("span", { class: "muted" }, " — "), ROTULO_STATUS[x.status_novo] ? "Status: " + ROTULO_STATUS[x.status_novo] : (x.status_novo || "Atualização"), h("div", { class: "ajuda" }, `Por: ${x.por || "Sistema"}`),
+      x.justificativa ? h("div", { class: "ajuda" }, `Motivo: ${x.justificativa}`) : null)));
 
   const mapaMini = h("div", { class: "mapa mapa-mini" });
   setTimeout(() => { const m = criarMapa(mapaMini, [o.latitude, o.longitude], 17); L.marker([o.latitude, o.longitude], { icon: pinIcone("amarelo", ic("pin", 16)) }).addTo(m); }, 0);

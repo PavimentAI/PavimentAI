@@ -243,7 +243,9 @@ def detalhe(id_ocorrencia: IdBigint, u=Depends(Gestao), conn=Depends(get_conn)):
     o = conn.execute(
         """
         SELECT o.id_ocorrencia, o.tipo, o.categoria, o.descricao, o.status, o.canal_registro,
-               o.gravidade_cidadao, o.gravidade_verificada, o.latitude, o.longitude,
+               o.gravidade_cidadao, o.gravidade_verificada,
+               COALESCE(o.gravidade_verificada, o.gravidade_cidadao) AS gravidade,
+               o.latitude, o.longitude,
                o.criado_em, o.verificada_em, o.id_area, o.id_ocorrencia_principal,
                o.situacao_ia, o.triagem_decisao, o.triagem_em, o.triagem_motivo,
                o.id_usuario_criador, c.nome AS criador_nome,
