@@ -596,6 +596,7 @@ def clusters(
 @router.get("/minhas", response_model=PaginaOcorrencias)
 def minhas(
     status: Literal["aberta", "resolvida", "descartada", "duplicada", "todas"] = "todas",
+    situacao: Literal["todas", "analise", "atendimento", "resolvidas", "descartadas"] = "todas",
     limite: Annotated[int, Query(ge=1, le=100)] = 50,
     deslocamento: Annotated[int, Query(ge=0)] = 0,
     u=Depends(usuario_atual),
@@ -608,10 +609,17 @@ def minhas(
         SELECT {COLUNAS}, count(*) OVER () AS total FROM ocorrencias
         WHERE id_usuario_criador = %(usuario)s
           AND (%(status)s = 'todas' OR status = %(status)s)
+          AND CASE %(situacao)s
+                WHEN 'analise'     THEN status = 'aberta' AND verificada_em IS NULL
+                WHEN 'atendimento' THEN status = 'aberta' AND verificada_em IS NOT NULL
+                WHEN 'resolvidas'  THEN status = 'resolvida'
+                WHEN 'descartadas' THEN status IN ('descartada', 'duplicada')
+                ELSE true
+              END
         ORDER BY criado_em DESC
         LIMIT %(limite)s OFFSET %(desloc)s
         """,
-        {"usuario": u["id_usuario"], "status": status},
+        {"usuario": u["id_usuario"], "status": status, "situacao": situacao},
         limite,
         deslocamento,
     )

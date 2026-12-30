@@ -670,16 +670,8 @@ rota("minhas", ["cidadao"], async () => {
   let pag = { deslocamento: 0, limite: 12 };
 
   const desenhar = async () => {
-    const r = await api("GET", "/ocorrencias/minhas", { query: { status: filtro.v === "descartadas" ? "descartada" : "todas", limite: pag.limite, deslocamento: pag.deslocamento } });
-    const itens = r.itens.filter((o) => {
-      const s = situacaoCidadao(o)[0];
-      if (filtro.v === "todas") return true;
-      if (filtro.v === "analise") return s === "Em análise";
-      if (filtro.v === "atendimento") return s === "Em atendimento";
-      if (filtro.v === "resolvidas") return s === "Resolvida";
-      if (filtro.v === "descartadas") return s === "Descartada";
-      return true;
-    });
+    const r = await api("GET", "/ocorrencias/minhas", { query: { situacao: filtro.v, limite: pag.limite, deslocamento: pag.deslocamento } });
+    const itens = r.itens;
     lista.replaceChildren(...(itens.length ? itens.map((o) => cartaoOcorrencia(o)) : [vazio("Nenhuma ocorrência nesta lista.", "list")]));
     paginaEl.replaceChildren(paginacao({ total: r.total, limite: pag.limite, deslocamento: pag.deslocamento, aoMudar: (d) => { pag.deslocamento = d; desenhar(); } }));
   };
