@@ -1,5 +1,5 @@
 from typing import Annotated, Literal
-
+import psycopg.errors
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, UploadFile
 from pydantic import StringConstraints, ValidationError
 
@@ -20,6 +20,7 @@ from ..schemas import (
     OcorrenciaIn,
     OcorrenciaOut,
     PaginaOcorrencias,
+    ConfirmarIn,
 )
 from ..servico_yolo import mensagem_ia
 from .fotos import enviar_foto
@@ -626,6 +627,37 @@ def listar_tipos(conn=Depends(get_conn)):
         """
     ).fetchall()
 
+@router.get("/proximas")
+def proximas_confirmadas(
+    latitude: Annotated[float, Query(ge=-90, le=90)],
+    longitude: Annotated[float, Query(ge=-180, le=180)],
+    u=Depends(usuario_atual),
+    conn=Depends(get_conn),
+):
+    """Buracos abertos e confirmados a até 50 m, com uma foto de cada."""
+    linhas = conn.execute(
+        """
+        WITH p AS (
+            SELECT ST_SetSRID(ST_MakePoint(%(lon)s::float8, %(lat)s::float8), 4326)::geography AS geo
+        )
+        SELECT DISTINCT ON (o.id_ocorrencia)
+               o.id_ocorrencia, om.id_midia,
+               round(ST_Distance(o.localizacao, p.geo)::numeric, 1)::float8 AS distancia_m
+        FROM ocorrencias o
+        CROSS JOIN p
+        JOIN ocorrencia_midias om ON om.id_ocorrencia = o.id_ocorrencia AND om.finalidade = 'evidencia'
+        WHERE o.tipo = 'buraco'
+          AND o.status = 'aberta'
+          AND o.triagem_decisao IS DISTINCT FROM 'recusada'
+          AND (o.situacao_ia = 'confirmada' OR o.triagem_decisao = 'aprovada')
+          AND o.id_usuario_criador IS DISTINCT FROM %(usuario)s
+          AND ST_DWithin(o.localizacao, p.geo, 50)
+        ORDER BY o.id_ocorrencia, om.id_midia
+        """,
+        {"lat": latitude, "lon": longitude, "usuario": u["id_usuario"]},
+    ).fetchall()
+    linhas.sort(key=lambda linha: linha["distancia_m"])
+    return [{**linha, "foto_url": f"/midias/{linha['id_midia']}/arquivo"} for linha in linhas[:5]]
 
 @router.get("/{id_ocorrencia}", response_model=OcorrenciaOut)
 def obter(
@@ -642,3 +674,24 @@ def obter(
     if o is None:
         raise HTTPException(404, "Ocorrência não encontrada")
     return o
+
+@router.post("/{id_ocorrencia}/confirmar")
+def confirmar(
+    id_ocorrencia: int,
+    dados: ConfirmarIn,
+    u=Depends(usuario_atual),
+    conn=Depends(get_conn),
+):
+    try:
+        linha = conn.execute(
+            "SELECT confirmar_ocorrencia(%s, %s, %s, %s) AS total",
+            (u["id_usuario"], id_ocorrencia, dados.latitude, dados.longitude),
+        ).fetchone()
+    except psycopg.errors.InsufficientPrivilege:
+        raise HTTPException(403, "Você não pode confirmar ocorrências.")
+    except psycopg.errors.NoData:
+        raise HTTPException(404, "Ocorrência não encontrada.")
+    except psycopg.errors.InvalidParameterValue as erro:
+        raise HTTPException(422, erro.diag.message_primary)
+
+    return {"confirmacoes": linha["total"]}

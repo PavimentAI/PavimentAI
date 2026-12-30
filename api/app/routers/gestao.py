@@ -682,3 +682,20 @@ def decidir_triagem(
         "decisao": dados.decisao,
         "status": novo_status,
     }
+    
+@router.get("/ocorrencias/{id_ocorrencia}/confirmacoes")
+def ver_confirmacoes(id_ocorrencia: IdBigint, u=Depends(Gestao), conn=Depends(get_conn)):
+    o = conn.execute(
+        "SELECT id_area FROM ocorrencias WHERE id_ocorrencia = %s",
+        (id_ocorrencia,),
+    ).fetchone()
+    if o is None:
+        raise HTTPException(404, "Ocorrência não encontrada")
+
+    exigir_gestao_da_area(u, o["id_area"])
+
+    linha = conn.execute(
+        "SELECT count(*) AS total FROM confirmacoes_ocorrencia WHERE id_ocorrencia = %s",
+        (id_ocorrencia,),
+    ).fetchone()
+    return {"confirmacoes": linha["total"]}

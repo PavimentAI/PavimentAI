@@ -448,6 +448,45 @@ async function adicionarFoto(camera) {
   irPasso(3);
 }
 
+async function verificarProximas() {
+  wiz.ignorouAviso = false;
+  if (wiz.tipo !== "buraco") return irPasso(5);
+
+  let proximas = [];
+  try {
+    proximas = await api("GET", `/ocorrencias/proximas?latitude=${wiz.local.lat}&longitude=${wiz.local.lon}`);
+  } catch (e) { /* se a busca falhar, o registro segue normalmente */ }
+  if (!proximas.length) return irPasso(5);
+
+  let janela;
+  const confirmar = async (id) => {
+    try {
+      await api("POST", `/ocorrencias/${id}/confirmar`, { corpo: { latitude: wiz.local.lat, longitude: wiz.local.lon } });
+      janela.fechar();
+      await limparRascunhoRegistro();
+      toast("Obrigado! Sua confirmação foi registrada.");
+      location.hash = "#/ocorrencia/" + id;
+    } catch (e) { toast(e.message, "erro"); }
+  };
+
+  const cartoes = await Promise.all(proximas.map(async (p) => {
+    let foto = null;
+    try { foto = await imagemUrl(p.foto_url); } catch (e) { /* sem imagem */ }
+    return h("div", { class: "form" },
+      foto ? h("img", { src: foto, class: "card-foto-ampliada", alt: "Buraco já registrado" }) : null,
+      h("p", {}, `A ${p.distancia_m} m de você`),
+      h("button", { class: "btn btn-pri", onclick: () => confirmar(p.id_ocorrencia) }, "Sim, é essa"));
+  }));
+
+  janela = modal({
+    titulo: "É essa aqui?",
+    corpo: h("div", { class: "form" },
+      h("p", {}, "Já existe buraco confirmado por perto. Registrar o mesmo de propósito pode gerar punição, decidida pelo gestor."),
+      cartoes),
+        acoes: [{ texto: "Não, é outro buraco", classe: "btn-sec", onclick: () => { wiz.ignorouAviso = true; irPasso(5); } }],
+  });
+}
+
 function passoLocal() {
   const mapaEl = h("div", { class: "mapa mapa-alto", style: { height: "360px" } });
   const coordsTxt = h("p", { class: "ajuda" });
@@ -492,7 +531,7 @@ function passoLocal() {
       h("div", { class: "linha", style: { justifyContent: "space-between", marginTop: "12px" } },
         coordsTxt,
         h("button", { class: "btn btn-sec btn-peq", onclick: usarGps, html: ic("gps", 16) + "<span>Usar minha localização</span>" }))),
-    botoesPasso({ voltar: () => irPasso(3), proximo: () => { if (!wiz.local) { toast("Escolha o local no mapa.", "erro"); return; } irPasso(5); } }));
+    botoesPasso({ voltar: () => irPasso(3), proximo: () => { if (!wiz.local) { toast("Escolha o local no mapa.", "erro"); return; } verificarProximas(); } }));
 }
 
 function passoConfirmar() {
@@ -530,7 +569,7 @@ async function enviarOcorrencia(criarMesmoAssim, btn) {
     tipo: wiz.tipo,
     latitude: wiz.local.lat,
     longitude: wiz.local.lon,
-    criar_mesmo_assim: criarMesmoAssim,
+    criar_mesmo_assim: criarMesmoAssim || wiz.ignorouAviso === true,
   };
   if (wiz.categoria) corpo.categoria = wiz.categoria;
   if (wiz.descricao.trim()) corpo.descricao = wiz.descricao.trim();
