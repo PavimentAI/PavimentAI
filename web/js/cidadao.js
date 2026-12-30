@@ -692,12 +692,13 @@ rota("ocorrencia/:id", ["cidadao"], async (p) => {
   const o = await api("GET", `/ocorrencias/${id}`);
   const fotos = await api("GET", `/ocorrencias/${id}/fotos`).catch(() => []);
   const [rot, cor] = situacaoCidadao(o);
+  const and = await api("GET", `/ocorrencias/${id}/andamento`).catch(() => ({}));
   const emAnalise = !o.verificada_em && o.status === "aberta";
   const passos = [
     { t: "Ocorrência registrada", d: o.criado_em, on: true, ok: true },
-    { t: "Em análise", d: o.verificada_em, on: !!o.verificada_em || o.status !== "aberta", cur: emAnalise },
+    { t: "Em análise", d: and.analisada_em, on: !!o.verificada_em || o.status !== "aberta", cur: emAnalise },
     { t: "Em atendimento", d: null, on: o.status !== "aberta", cur: o.status === "aberta" && !!o.verificada_em },
-    { t: o.status === "descartada" ? "Descartada" : "Resolvida", d: null, on: o.status === "resolvida" || o.status === "descartada" || o.status === "duplicada", ok: o.status === "resolvida" },
+    { t: o.status === "descartada" ? "Descartada" : o.status === "duplicada" ? "Duplicada" : "Resolvida", d: and.encerrada_em, on: o.status === "resolvida" || o.status === "descartada" || o.status === "duplicada", ok: o.status === "resolvida" },
   ];
   const linhaTempo = h("div", { class: "linha-tempo" }, passos.map((s) => h("div", { class: "ev" },
     h("div", { class: "bola " + (s.ok ? "ok" : s.on || s.cur ? "on" : "") }),
@@ -736,6 +737,7 @@ rota("ocorrencia/:id", ["cidadao"], async (p) => {
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
       h("div", { class: "grade g-tudo" },
         h("div", { class: "form", style: { gap: "18px" } },
+          and.motivo ? h("div", { class: "cartao" }, h("h3", {}, o.status === "duplicada" ? "Por que foi marcada como duplicada" : "Motivo do descarte"), h("p", {}, and.motivo)) : null,
           h("div", { class: "cartao" },
             h("div", { class: "grade", style: { gridTemplateColumns: "minmax(0,1fr) minmax(0,1.2fr)", gap: "18px", alignItems: "center" } },
               fotos[0] && imgs[0] ? h("img", { src: imgs[0], alt: "", style: { width: "100%", height: "220px", objectFit: "cover", borderRadius: "16px" } }) : h("div", { style: { height: "220px", borderRadius: "16px", background: "linear-gradient(135deg,#3a3a34,#1d1d1b)", display: "grid", placeItems: "center", color: "#f6c744" }, html: iconeTipo(o.tipo, 56) }),

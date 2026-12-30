@@ -684,6 +684,42 @@ def proximas_confirmadas(
     linhas.sort(key=lambda linha: linha["distancia_m"])
     return [{**linha, "foto_url": f"/midias/{linha['id_midia']}/arquivo"} for linha in linhas[:5]]
 
+@router.get("/{id_ocorrencia}/andamento")
+def andamento(
+    id_ocorrencia: Annotated[int, Path(ge=1, le=2**63 - 1)],
+    u=Depends(usuario_atual),
+    conn=Depends(get_conn),
+):
+    """Datas das etapas e motivo do descarte. Só para quem registrou."""
+    o = conn.execute(
+        """
+        SELECT status, verificada_em, triagem_em FROM ocorrencias
+        WHERE id_ocorrencia = %s AND id_usuario_criador = %s
+        """,
+        (id_ocorrencia, u["id_usuario"]),
+    ).fetchone()
+    if o is None:
+        raise HTTPException(404, "Ocorrência não encontrada")
+
+    analise = o["triagem_em"] or (o["verificada_em"] if o["status"] == "aberta" else None)
+    encerrada_em, motivo = None, None
+    if o["status"] != "aberta":
+        h = conn.execute(
+            """
+            SELECT alterado_em, justificativa FROM historico_status
+            WHERE id_ocorrencia = %s AND status_novo = %s
+            ORDER BY alterado_em DESC, id_historico DESC
+            LIMIT 1
+            """,
+            (id_ocorrencia, o["status"]),
+        ).fetchone()
+        if h:
+            encerrada_em = h["alterado_em"]
+            if o["status"] in ("descartada", "duplicada"):
+                motivo = h["justificativa"]
+    return {"analisada_em": analise, "encerrada_em": encerrada_em, "motivo": motivo}
+
+
 @router.get("/{id_ocorrencia}", response_model=OcorrenciaOut)
 def obter(
     id_ocorrencia: Annotated[int, Path(ge=1, le=2**63 - 1)],
