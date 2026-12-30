@@ -693,10 +693,13 @@ def andamento(
     """Datas das etapas e motivo do descarte. Só para quem registrou."""
     o = conn.execute(
         """
-        SELECT status, verificada_em, triagem_em FROM ocorrencias
+        SELECT status, verificada_em, triagem_em, id_gestor_verificador,
+               GREATEST(0, floor(extract(epoch FROM
+                   criado_em + make_interval(mins => %s) - now())))::int AS segundos_para_foto
+        FROM ocorrencias
         WHERE id_ocorrencia = %s AND id_usuario_criador = %s
         """,
-        (id_ocorrencia, u["id_usuario"]),
+        (settings.janela_foto_min, id_ocorrencia, u["id_usuario"]),
     ).fetchone()
     if o is None:
         raise HTTPException(404, "Ocorrência não encontrada")
@@ -717,7 +720,52 @@ def andamento(
             encerrada_em = h["alterado_em"]
             if o["status"] in ("descartada", "duplicada"):
                 motivo = h["justificativa"]
-    return {"analisada_em": analise, "encerrada_em": encerrada_em, "motivo": motivo}
+    aberta = o["status"] == "aberta"
+    return {
+        "analisada_em": analise,
+        "encerrada_em": encerrada_em,
+        "motivo": motivo,
+        "segundos_para_foto": o["segundos_para_foto"] if aberta else 0,
+        "pode_cancelar": aberta and o["id_gestor_verificador"] is None and o["triagem_em"] is None,
+    }
+
+
+@router.post("/{id_ocorrencia}/cancelar", response_model=OcorrenciaOut)
+def cancelar_propria(
+    id_ocorrencia: Annotated[int, Path(ge=1, le=2**63 - 1)],
+    u=Depends(usuario_atual),
+    conn=Depends(get_conn),
+):
+    """O cidadão cancela a própria ocorrência, só antes de a gestão analisar. Nada é apagado."""
+    o = conn.execute(
+        """
+        SELECT status, id_gestor_verificador, triagem_em FROM ocorrencias
+        WHERE id_ocorrencia = %s AND id_usuario_criador = %s
+        FOR UPDATE
+        """,
+        (id_ocorrencia, u["id_usuario"]),
+    ).fetchone()
+    if o is None:
+        raise HTTPException(404, "Ocorrência não encontrada")
+    if o["status"] != "aberta":
+        raise HTTPException(409, "Esta ocorrência já foi encerrada.")
+    if o["id_gestor_verificador"] is not None or o["triagem_em"] is not None:
+        raise HTTPException(409, "A gestão já analisou esta ocorrência; não é mais possível cancelar.")
+
+    nova = conn.execute(
+        f"UPDATE ocorrencias SET status = 'descartada' WHERE id_ocorrencia = %s RETURNING {COLUNAS}",
+        (id_ocorrencia,),
+    ).fetchone()
+    conn.execute(
+        """
+        INSERT INTO historico_status
+            (id_ocorrencia, id_usuario, status_anterior, status_novo, justificativa)
+        VALUES (%s, %s, 'aberta', 'descartada', 'Cancelada por quem registrou')
+        """,
+        (id_ocorrencia, u["id_usuario"]),
+    )
+    auditoria.registrar(conn, "ocorrencia_cancelada", u["id_usuario"], "ocorrencias", id_ocorrencia)
+    return nova
 
 
 @router.get("/{id_ocorrencia}", response_model=OcorrenciaOut)

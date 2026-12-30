@@ -13,7 +13,7 @@ COLUNAS_USUARIO = """
     id_usuario, nome, email, telefone, papel, status_conta,
     email_verificado, telefone_verificado,
     (cep IS NOT NULL) AS residencia_informada,
-    municipio_residencia, uf_residencia, id_area_residencia, id_area_gestao
+    municipio_residencia, uf_residencia, id_area_residencia, id_area_gestao, id_midia_perfil
 """
 
 

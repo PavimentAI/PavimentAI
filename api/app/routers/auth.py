@@ -1,8 +1,11 @@
+import hashlib
 import hmac
 import secrets
+import uuid
 
 import psycopg.errors
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
 from .. import auditoria, residencia
@@ -11,6 +14,7 @@ from ..config import settings
 from ..db import get_conn
 from ..deps import COLUNAS_USUARIO, usuario_atual
 from ..email_envio import enviar_email
+from ..imagens import MAX_BYTES_ENTRADA, ImagemInvalida, processar
 from ..schemas import (
     AtualizarPerfilIn,
     CadastroIn,
@@ -407,6 +411,63 @@ def atualizar_perfil(dados: AtualizarPerfilIn, u=Depends(usuario_atual), conn=De
     ).fetchone()
 
 
+# ------------------------------------------------------------ foto de perfil
+def _arquivo_da_foto(conn, id_midia):
+    if id_midia is None:
+        return None
+    m = conn.execute("SELECT caminho_arquivo FROM midias WHERE id_midia = %s", (id_midia,)).fetchone()
+    return settings.uploads_dir / m["caminho_arquivo"] if m else None
+
+
+def _usuario(conn, id_usuario: int):
+    return conn.execute(
+        f"SELECT {COLUNAS_USUARIO} FROM usuarios WHERE id_usuario = %s", (id_usuario,)
+    ).fetchone()
+
+
+@router.put("/me/foto", response_model=UsuarioOut)
+def enviar_foto_perfil(
+    arquivo: UploadFile = File(), u=Depends(usuario_atual), conn=Depends(get_conn)
+):
+    dados = arquivo.file.read(MAX_BYTES_ENTRADA + 1)
+    if len(dados) > MAX_BYTES_ENTRADA:
+        raise HTTPException(413, "Imagem grande demais.")
+    try:
+        img = processar(dados)  # valida, endireita, reduz e remove o EXIF (GPS)
+    except ImagemInvalida as erro:
+        raise HTTPException(422, f"Não foi possível usar a foto: {erro}.")
+
+    antigo = _arquivo_da_foto(conn, u["id_midia_perfil"])
+    nome = f"{uuid.uuid4().hex}.jpg"
+    destino = settings.uploads_dir / "perfil" / nome
+    m = conn.execute(
+        """
+        INSERT INTO midias (caminho_arquivo, nome_arquivo, tipo_mime, origem, hash_arquivo, id_usuario_envio)
+        VALUES (%s, %s, 'image/jpeg', 'foto_perfil', %s, %s)
+        RETURNING id_midia
+        """,
+        (f"perfil/{nome}", nome, hashlib.sha256(img.jpeg).hexdigest(), u["id_usuario"]),
+    ).fetchone()
+    conn.execute(
+        "UPDATE usuarios SET id_midia_perfil = %s WHERE id_usuario = %s",
+        (m["id_midia"], u["id_usuario"]),
+    )
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(img.jpeg)
+    if antigo:
+        antigo.unlink(missing_ok=True)
+    auditoria.registrar(conn, "foto_perfil_atualizada", u["id_usuario"], "usuarios", u["id_usuario"])
+    return _usuario(conn, u["id_usuario"])
+
+
+@router.get("/me/foto")
+def baixar_foto_perfil(u=Depends(usuario_atual), conn=Depends(get_conn)):
+    caminho = _arquivo_da_foto(conn, u["id_midia_perfil"])
+    if caminho is None or not caminho.is_file():
+        raise HTTPException(404, "Sem foto de perfil.")
+    return FileResponse(caminho, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
 @router.post("/me/senha")
 def trocar_senha(dados: TrocarSenhaIn, u=Depends(usuario_atual), conn=Depends(get_conn)):
     _confirmar_senha(conn, u, dados.senha_atual)
@@ -425,6 +486,10 @@ def excluir_conta(dados: ConfirmarSenhaIn, u=Depends(usuario_atual), conn=Depend
         raise HTTPException(403, "Contas de gestor e admin são encerradas pelo admin da plataforma.")
     _confirmar_senha(conn, u, dados.senha)
     _revogar_sessoes(conn, u["id_usuario"])
+    foto = _arquivo_da_foto(conn, u["id_midia_perfil"])
+    if foto:
+        foto.unlink(missing_ok=True)
+        conn.execute("UPDATE usuarios SET id_midia_perfil = NULL WHERE id_usuario = %s", (u["id_usuario"],))
     conn.execute(
         "SELECT anonimizar_usuario(%s, %s)",
         (u["id_usuario"], gerar_hash_senha(secrets.token_urlsafe(32))),

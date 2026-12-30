@@ -714,7 +714,7 @@ rota("ocorrencia/:id", ["cidadao"], async (p) => {
     ? h("button", { class: "btn btn-sec", onclick: () => abrirSinalizacao(o), html: ic("alert", 16) + "<span>Sinalizar</span>" })
     : null;
   const acoes = [];
-  if (o.status === "aberta" && fotos.length < LIMITE_FOTOS) {
+  if (and.segundos_para_foto > 0 && fotos.length < LIMITE_FOTOS) {
     acoes.push(h("button", { class: "btn btn-pri", onclick: async () => {
       const cam = true;
       const arq = await escolherArquivo({ camera: cam });
@@ -729,6 +729,21 @@ rota("ocorrencia/:id", ["cidadao"], async (p) => {
       try { await api("POST", `/ocorrencias/${id}/fotos`, { arquivo: fd }); toast("Foto enviada."); renderRota(); }
       catch (e) { toast(e.message, "erro"); }
     }, html: ic("camera", 16) + "<span>Adicionar foto</span>" }));
+    const botao = acoes[acoes.length - 1];
+    setTimeout(() => botao.remove(), and.segundos_para_foto * 1000); // some quando o prazo acaba
+  }
+  if (and.pode_cancelar) {
+    acoes.push(h("button", { class: "btn btn-sec", onclick: () => modal({
+      titulo: `Cancelar a ocorrência #${id}?`,
+      corpo: h("p", {}, "Ela ficará como descartada e não poderá ser reaberta por você."),
+      acoes: [
+        { texto: "Voltar", classe: "btn-sec" },
+        { texto: "Sim, cancelar", classe: "btn-pri", onclick: async () => {
+          try { await api("POST", `/ocorrencias/${id}/cancelar`); toast("Ocorrência cancelada."); cacheMiniatura.clear(); renderRota(); }
+          catch (e) { toast(e.message, "erro"); }
+        } },
+      ],
+    }), html: "<span>Cancelar ocorrência</span>" }));
   }
 
   return {
@@ -998,7 +1013,6 @@ rota("notificacoes", ["cidadao"], async () => {
   const raiz = document.getElementById("app");
   const ler = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const gravar = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
-  const chaveFoto = () => "pavimentai.foto." + (sessao.usuario.id_usuario || sessao.usuario.email);
 
   // endereço a partir das coordenadas (OpenStreetMap), guardado no navegador
   async function endereco(el, lat, lon) {
@@ -1027,25 +1041,28 @@ rota("notificacoes", ["cidadao"], async () => {
     if (texto) { el.textContent = texto; el.title = "Endereço aproximado © OpenStreetMap"; }
   }
 
-  function pintarFoto(av) {
-    const foto = ler(chaveFoto());
-    if (!foto || av.dataset.foto === "1") return;
-    av.dataset.foto = "1";
-    av.textContent = "";
-    av.style.background = `url(${foto}) center/cover`;
+  async function pintarFoto(av) {
+    const id = sessao.usuario.id_midia_perfil;
+    if (!id || av.dataset.foto === String(id)) return;
+    av.dataset.foto = String(id);
+    try {
+      const url = await imagemUrl(`/auth/me/foto?v=${id}`);
+      av.textContent = "";
+      av.style.background = `url(${url}) center/cover`;
+    } catch (e) { /* mantém as iniciais */ }
   }
 
   function botaoFoto(av) {
     const input = h("input", { type: "file", accept: "image/*", class: "sr", onchange: async (e) => {
+      const arq = e.target.files[0];
+      if (!arq) return;
+      const fd = new FormData();
+      fd.append("arquivo", arq, arq.name || "perfil.jpg");
       try {
-        const img = await createImageBitmap(e.target.files[0]);
-        const lado = Math.min(img.width, img.height);
-        const c = document.createElement("canvas");
-        c.width = c.height = 256;
-        c.getContext("2d").drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, 256, 256);
-        if (!gravar(chaveFoto(), c.toDataURL("image/jpeg", 0.85))) throw new Error();
+        sessao.usuario = await api("PUT", "/auth/me/foto", { arquivo: fd });
+        toast("Foto de perfil salva.");
         renderRota();
-      } catch (x) { toast("Não foi possível usar essa imagem."); }
+      } catch (x) { toast(x.message, "erro"); }
     } });
     av.after(h("label", { class: "c-camera", title: "Trocar foto", html: ic("camera", 18) }, input));
   }

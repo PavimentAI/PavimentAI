@@ -145,6 +145,7 @@ class UsuarioOut(BaseModel):
     uf_residencia: str | None = None
     id_area_residencia: int | None = None  # cidade de residência, se ela já for atendida
     id_area_gestao: int | None = None      # só para gestor: cidade que ele administra
+    id_midia_perfil: int | None = None
 
 
 class TokenOut(BaseModel):
