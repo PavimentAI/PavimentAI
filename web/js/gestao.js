@@ -115,8 +115,10 @@ function telaListaOcorrencias(tituloPagina, subPagina) {
   const recarregar = async () => {
     corpo.replaceChildren(carregando());
     try {
-      const r = await api("GET", "/gestao/ocorrencias", { query: comArea({ status: f.status, tipo: f.tipo, gravidade: f.gravidade, ordenar: f.ordenar, limite: pag.limite, deslocamento: pag.deslocamento }) });
-      const itens = f.busca ? r.itens.filter((o) => String(o.id_ocorrencia).includes(f.busca.replace("#", ""))) : r.itens;
+      const r = await api("GET", "/gestao/ocorrencias", { query: comArea(f.busca
+        ? { codigo: f.busca, status: "todas", limite: pag.limite, deslocamento: 0 } // o código vale para qualquer página e status
+        : { status: f.status, tipo: f.tipo, gravidade: f.gravidade, ordenar: f.ordenar, limite: pag.limite, deslocamento: pag.deslocamento }) });
+      const itens = r.itens;
       corpo.replaceChildren(
         h("div", { class: "tabela-w" }, h("table", {},
           h("thead", {}, h("tr", {}, ["", "Código", "Tipo", "Localização", "Registro", "Gravidade", "Status", "Ações"].map((t, i) => h("th", { style: i === 0 ? { width: "40px" } : {} }, t)))),
@@ -139,7 +141,7 @@ function telaListaOcorrencias(tituloPagina, subPagina) {
     h("option", { value: "" }, "Todas as gravidades"), h("option", { value: "leve" }, "Baixa"), h("option", { value: "moderado" }, "Média"), h("option", { value: "grave" }, "Alta"));
   const selOrd = h("select", { class: "entrada", onchange: (e) => { f.ordenar = e.target.value; pag.deslocamento = 0; recarregar(); } },
     h("option", { value: "prioridade" }, "Prioridade"), h("option", { value: "recentes" }, "Mais recentes"), h("option", { value: "antigas" }, "Mais antigas"));
-  const busca = h("input", { class: "entrada", placeholder: "Buscar por código (ex.: 282823)", style: { minWidth: "240px" }, oninput: debounce((e) => { f.busca = e.target.value.trim(); recarregar(); }, 350) });
+  const busca = h("input", { class: "entrada", placeholder: "Buscar por código (ex.: 282823)", style: { minWidth: "240px" }, oninput: debounce((e) => { f.busca = e.target.value.replace(/\D/g, "").slice(0, 18); pag.deslocamento = 0; recarregar(); }, 350) });
   const chips = h("div", { class: "filtros" }, chipsSt.map(([v, t]) => h("button", { class: "chip " + (f.status === v ? "ativo" : ""), "data-st": v, onclick: () => { f.status = v; pag.deslocamento = 0; document.querySelectorAll("[data-st]").forEach((c) => c.classList.toggle("ativo", c.dataset.st === v)); recarregar(); } }, t)));
   recarregar();
   return {
@@ -177,7 +179,51 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
       renderRota();
     } catch (e) { toast(e.message, "erro"); }
   };
-  const btnResolver = h("button", { class: "btn btn-pre btn-bloco", disabled: o.status === "resolvida", onclick: () => acoesStatus("resolvida"), html: ic("check", 18) + "<span>Marcar como Resolvida</span>" });
+  const enviarDepois = async (arquivo) => {
+    const fd = new FormData();
+    fd.append("arquivo", arquivo, arquivo.name || "depois.jpg");
+    fd.append("fonte", "galeria");
+    fd.append("momento", "depois");
+    await api("POST", `/ocorrencias/${id}/fotos`, { arquivo: fd });
+  };
+  const confirmarResolucao = (extra = {}) => {
+    const foto = h("input", { class: "entrada", type: "file", accept: "image/*" });
+    modal({
+      titulo: `Resolver a ocorrência #${id}?`,
+      corpo: h("div", { class: "form" }, h("p", {}, "Confirme que o serviço foi feito."), campo("Foto do depois (opcional)", foto)),
+      acoes: [
+        { texto: "Cancelar", classe: "btn-sec" },
+        { texto: "Confirmar resolução", classe: "btn-pri", onclick: async () => {
+          try { await api("POST", `/gestao/ocorrencias/${id}/status`, { corpo: { status: "resolvida", ...extra } }); }
+          catch (e) { toast(e.message, "erro"); return false; }
+          try { if (foto.files[0]) await enviarDepois(foto.files[0]); toast("Ocorrência resolvida."); }
+          catch (e) { toast("Resolvida, mas a foto não foi enviada: " + e.message, "erro"); }
+          renderRota();
+        } },
+      ],
+    });
+  };
+  const inpDepois = h("input", { class: "sr", type: "file", accept: "image/*", onchange: async (e) => {
+    if (!e.target.files[0]) return;
+    try { await enviarDepois(e.target.files[0]); toast("Foto do depois enviada."); renderRota(); }
+    catch (x) { toast(x.message, "erro"); }
+  } });
+  const btnDepois = o.status === "resolvida" ? h("label", { class: "btn btn-sec btn-bloco", html: ic("camera", 18) + "<span>Adicionar foto do depois</span>" }, inpDepois) : null;
+  const btnSuspender = o.id_usuario_criador && sessao.papel === "gestor" ? h("button", { class: "btn btn-perigo btn-bloco", onclick: () => {
+    const motivo = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Motivo (mínimo de 10 letras)" });
+    modal({
+      titulo: `Suspender a conta de ${o.criador_nome}?`,
+      corpo: h("div", { class: "form" }, h("p", {}, "A pessoa perde o acesso até um recurso ser aceito ou o administrador reativar."), campo("Motivo", motivo)),
+      acoes: [
+        { texto: "Cancelar", classe: "btn-sec" },
+        { texto: "Suspender conta", classe: "btn-pri", onclick: async () => {
+          try { await api("POST", `/gestao/usuarios/${o.id_usuario_criador}/suspender`, { corpo: { motivo: motivo.value.trim() } }); toast("Conta suspensa."); }
+          catch (e) { toast(e.message, "erro"); return false; }
+        } },
+      ],
+    });
+  }, html: ic("alert", 18) + "<span>Suspender quem registrou</span>" }) : null;
+  const btnResolver = h("button", { class: "btn btn-pre btn-bloco", disabled: o.status === "resolvida", onclick: () => confirmarResolucao(), html: ic("check", 18) + "<span>Marcar como Resolvida</span>" });
   const btnDescartar = h("button", { class: "btn btn-perigo btn-bloco", disabled: o.status === "descartada", onclick: () => {
     if (motivoBox.value.trim().length < 5) { toast("Explique o motivo do descarte (mínimo de 5 letras).", "erro"); return; }
     acoesStatus("descartada", { justificativa: motivoBox.value.trim() });
@@ -194,7 +240,8 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
     if (v === "descartada") { if (motivoBox.value.trim().length < 5) { toast("Explique o motivo do descarte.", "erro"); return; } corpo.justificativa = motivoBox.value.trim(); }
     if (v === "aberta" && o.status !== "aberta") corpo.justificativa = "Reaberta pela gestão";
     if (selGravV.value) corpo.gravidade_verificada = selGravV.value;
-    acoesStatus(v, corpo);
+    if (v === "resolvida" && o.status !== "resolvida") confirmarResolucao(corpo);
+    else acoesStatus(v, corpo);
   }, html: ic("refresh", 18) + "<span>Atualizar Status</span>" });
 
   // ---- triagem pendente (IA em dúvida)
@@ -227,7 +274,7 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
       h("button", { class: "btn btn-sec btn-peq", onclick: async () => { await api("POST", `/gestao/sinalizacoes/${s.id_sinalizacao}/analisar`, { corpo: { resultado: "rejeitada" } }); toast("Aviso rejeitado."); renderRota(); } }, "Rejeitar")) : badge(s.status_analise === "aceita" ? "Aceita" : "Rejeitada", s.status_analise === "aceita" ? "verde" : "cinza")))) : h("p", { class: "muted" }, "Nenhuma sinalização.");
 
   // ---- fotos, detecções e histórico
-  const galeria = fotosImg.length ? h("div", { class: "fotos" }, fotosImg.map((f, i) => f.src ? h("button", { class: "foto", style: { border: 0, padding: 0, cursor: "pointer" }, onclick: () => modal({ titulo: `Foto ${i + 1}`, corpo: h("img", { src: f.src, class: "card-foto-ampliada", alt: "" }) }) }, h("img", { src: f.src, alt: "" })) : null)) : h("p", { class: "muted" }, "Nenhuma foto enviada.");
+  const galeria = fotosImg.length ? h("div", { class: "fotos" }, fotosImg.map((f, i) => f.src ? h("button", { class: "foto", style: { border: 0, padding: 0, cursor: "pointer" }, onclick: () => modal({ titulo: `Foto ${i + 1}`, corpo: h("img", { src: f.src, class: "card-foto-ampliada", alt: "" }) }) }, h("img", { src: f.src, alt: "" }), f.finalidade === "depois" ? badge("Depois", "verde") : null) : null)) : h("p", { class: "muted" }, "Nenhuma foto enviada.");
   const detec = (o.deteccoes_ia || []).map((d) => h("div", { class: "linha" }, h("span", {}, rotuloClasse(d.classe_detectada)), h("b", {}, d.confianca !== undefined ? fmtPct(d.confianca * 100) : "")));
   const hist = (o.historico || []).map((x) => h("div", { class: "ev" },
     h("div", { class: "bola on" }),
@@ -260,7 +307,7 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
               h("div", { class: "campo" }, h("label", {}, "Atualizar status"), selStatus, inpPrincipal, selGravV),
               btnAtualizar,
               h("div", { class: "campo" }, h("label", {}, "Motivo (descarte, reabertura ou duplicidade)"), motivoBox),
-              btnDescartar)),
+              btnDescartar, btnDepois, btnSuspender)),
           h("div", { class: "cartao" }, h("h3", { html: ic("info", 20) + "<span>Origem da ocorrência</span>" }),
             h("div", { class: "form", style: { gap: "6px" } }, h("span", { class: "muted" }, "Canal"), h("b", {}, o.canal_registro === "app_cidadao" ? "Cidadão (app)" : "Painel de gestão"), h("span", { class: "muted", style: { marginTop: "8px" } }, "Data do envio"), h("b", {}, fmtData(o.criado_em))))))),
   };
@@ -481,3 +528,24 @@ rota("gestao/alertas", ["gestor", "admin"], async () => {
     if (area === "gestao" && (!pagina || pagina === "ocorrencias")) shell.classList.add("g-foto");
   }).observe(raiz, { childList: true });
 })();
+// ---------------------------------------------------------------- recursos de contas suspensas
+rota("gestao/recursos", ["gestor", "admin"], async () => {
+  const r = await api("GET", "/gestao/recursos", { query: comArea({ limite: 50 }) });
+  const cartao = (x) => {
+    const resposta = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Resposta (mínimo de 10 letras)" });
+    const responder = async (aceitar) => {
+      try { const res = await api("POST", `/gestao/recursos/${x.id_recurso}/responder`, { corpo: { aceitar, resposta: resposta.value.trim() } }); toast(res.mensagem); renderRota(); }
+      catch (e) { toast(e.message, "erro"); }
+    };
+    return h("div", { class: "cartao form" }, h("b", {}, `${x.nome} (${x.email})`), h("span", { class: "muted" }, fmtData(x.criado_em)), h("p", {}, x.texto),
+      sessao.papel === "gestor" ? resposta : null,
+      sessao.papel === "gestor" ? h("div", { class: "linha" },
+        h("button", { class: "btn btn-pri", onclick: () => responder(true) }, "Aceitar e reativar"),
+        h("button", { class: "btn btn-perigo", onclick: () => responder(false) }, "Negar")) : null);
+  };
+  return {
+    titulo: "Recursos",
+    sub: "Pedidos de revisão de contas suspensas.",
+    corpo: h("div", { class: "conteudo", style: { padding: 0 } }, r.itens.length ? r.itens.map(cartao) : vazio("Nenhum recurso pendente.", "alert")),
+  };
+}, { titulo: "Recursos" });

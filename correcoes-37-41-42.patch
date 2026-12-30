@@ -1,0 +1,360 @@
+diff --git a/api/app/main.py b/api/app/main.py
+index 39a8445..9e1e758 100644
+--- a/api/app/main.py
++++ b/api/app/main.py
+@@ -11,7 +11,7 @@ from .config import settings
+ from .db import get_conn, pool, pool_admin
+ from .erros import registrar_handlers
+ from .notificacoes import laco_de_verificacao
+-from .routers import admin, alertas, areas, auth, avisos, cep, fotos, gestao, ocorrencias, sinalizacoes
++from .routers import admin, alertas, areas, auth, avisos, cep, fotos, gestao, ocorrencias, sinalizacoes, suspensao
+ from .servico_yolo import carregar_modelo
+ 
+ log = logging.getLogger("pavimentai")
+@@ -62,6 +62,7 @@ app.include_router(ocorrencias.router)
+ app.include_router(fotos.router)
+ app.include_router(alertas.router)  # antes de gestao: /gestao/alertas não pode cair numa rota de /gestao
+ app.include_router(gestao.router)
++app.include_router(suspensao.router)
+ app.include_router(admin.router)
+ app.include_router(sinalizacoes.router)
+ app.include_router(avisos.router)
+diff --git a/api/app/routers/gestao.py b/api/app/routers/gestao.py
+index ed88df8..caa23e4 100644
+--- a/api/app/routers/gestao.py
++++ b/api/app/routers/gestao.py
+@@ -187,6 +187,7 @@ def listar(
+     id_area: Annotated[int | None, Query(ge=1, description="Só para admin")] = None,
+     limite: Annotated[int, Query(ge=1, le=100)] = 50,
+     deslocamento: Annotated[int, Query(ge=0)] = 0,
++    codigo: Annotated[int | None, Query(ge=1, le=2**63 - 1, description="Número da ocorrência")] = None,
+     u=Depends(Gestao),
+     conn=Depends(get_conn),
+ ):
+@@ -218,6 +219,7 @@ def listar(
+             WHERE (%(area)s::int IS NULL OR o.id_area = %(area)s::int)
+               AND (%(status)s::text IS NULL OR o.status = %(status)s::text)
+               AND (%(tipo)s::text IS NULL OR o.tipo = %(tipo)s::text)
++              AND (%(codigo)s::bigint IS NULL OR o.id_ocorrencia = %(codigo)s::bigint)
+         )
+         SELECT *, {PONTUACAO} AS pontuacao, count(*) OVER () AS total FROM base
+         WHERE (%(gravidade)s::text IS NULL OR gravidade = %(gravidade)s::text)
+@@ -229,6 +231,7 @@ def listar(
+             "status": None if status == "todas" else status,
+             "tipo": tipo,
+             "gravidade": gravidade,
++            "codigo": codigo,
+             "limite": limite,
+             "desloc": deslocamento,
+         },
+diff --git a/api/app/routers/suspensao.py b/api/app/routers/suspensao.py
+new file mode 100644
+index 0000000..12d00c3
+--- /dev/null
++++ b/api/app/routers/suspensao.py
+@@ -0,0 +1,133 @@
++"""Suspensão de contas de cidadão pela gestão e recurso de quem foi suspenso."""
++from contextlib import contextmanager
++from typing import Annotated, Literal
++
++import psycopg.errors
++from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
++from pydantic import BaseModel, Field, StringConstraints
++
++from .. import auditoria
++from ..config import settings
++from ..db import get_conn
++from ..limite import RegraLimite, verificar_limite
++from ..paginacao import paginar
++from ..seguranca import verificar_senha
++from .gestao import Gestao, _escopo
++
++router = APIRouter(tags=["Suspensão e recursos"])
++Id = Annotated[int, Path(ge=1, le=2**63 - 1)]
++Texto = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
++
++
++class SuspenderIn(BaseModel):
++    motivo: Texto = Field(min_length=10)
++
++
++class RecursoIn(BaseModel):
++    email: str
++    senha: str
++    texto: Texto = Field(min_length=20)
++
++
++class RespostaIn(BaseModel):
++    aceitar: bool
++    resposta: Texto = Field(min_length=10)
++
++
++@contextmanager
++def _regras_do_banco():
++    """As funções do banco conferem papel e município; aqui o erro vira resposta HTTP."""
++    try:
++        yield
++    except psycopg.errors.InsufficientPrivilege as e:
++        raise HTTPException(403, e.diag.message_primary)
++    except psycopg.errors.NoData as e:
++        raise HTTPException(404, e.diag.message_primary)
++    except psycopg.errors.InvalidParameterValue as e:
++        raise HTTPException(422, e.diag.message_primary)
++
++
++@router.post("/gestao/usuarios/{id_usuario}/suspender")
++def suspender(id_usuario: Id, dados: SuspenderIn, u=Depends(Gestao), conn=Depends(get_conn)):
++    with _regras_do_banco():
++        conn.execute(
++            "SELECT gestao_suspender_conta(%s, %s, %s)", (u["id_usuario"], id_usuario, dados.motivo)
++        )
++    return {"mensagem": "Conta suspensa."}
++
++
++@router.post("/contas/recurso", status_code=201)
++def abrir_recurso(request: Request, dados: RecursoIn, conn=Depends(get_conn)):
++    """Sem token, porque conta suspensa não faz login: confirma e-mail e senha."""
++    verificar_limite(
++        request, conn, "login",
++        RegraLimite(settings.limite_ip_login, settings.janela_ip_login_min * 60,
++                    "Muitas tentativas. Tente novamente mais tarde."),
++    )
++    u = conn.execute(
++        "SELECT id_usuario, hash_senha FROM usuarios WHERE lower(email) = %s",
++        (dados.email.strip().lower(),),
++    ).fetchone()
++    if u:
++        falhas = conn.execute(
++            """
++            SELECT count(*) AS n FROM auditoria
++            WHERE id_usuario = %s AND acao = 'login_falha'
++              AND criado_em > now() - make_interval(mins => %s)
++            """,
++            (u["id_usuario"], settings.bloqueio_login_min),
++        ).fetchone()["n"]
++        if falhas >= settings.max_falhas_login:
++            raise HTTPException(429, "Muitas tentativas erradas. Tente novamente mais tarde.")
++    if not verificar_senha(dados.senha, u["hash_senha"] if u else None):
++        if u:
++            auditoria.registrar(conn, "login_falha", u["id_usuario"], "usuarios", u["id_usuario"])
++            conn.commit()
++        raise HTTPException(401, "E-mail ou senha incorretos")
++    try:
++        with _regras_do_banco():
++            conn.execute("SELECT abrir_recurso_suspensao(%s, %s)", (u["id_usuario"], dados.texto))
++    except psycopg.errors.UniqueViolation:
++        raise HTTPException(409, "Você já tem um recurso aguardando resposta.")
++    return {"mensagem": "Recurso enviado. A gestão da cidade vai analisar."}
++
++
++@router.get("/gestao/recursos")
++def listar_recursos(
++    situacao: Literal["pendente", "aceito", "negado", "todos"] = "pendente",
++    id_area: Annotated[int | None, Query(ge=1)] = None,
++    limite: Annotated[int, Query(ge=1, le=100)] = 20,
++    deslocamento: Annotated[int, Query(ge=0)] = 0,
++    u=Depends(Gestao),
++    conn=Depends(get_conn),
++):
++    return paginar(
++        conn,
++        """
++        SELECT r.id_recurso, r.id_usuario, c.nome, c.email, r.texto, r.status, r.resposta,
++               r.criado_em, r.respondido_em, count(*) OVER () AS total
++        FROM recursos_suspensao r JOIN usuarios c ON c.id_usuario = r.id_usuario
++        WHERE (%(st)s::text IS NULL OR r.status = %(st)s::text)
++          AND (%(a)s::int IS NULL
++               OR EXISTS (SELECT 1 FROM ocorrencias o
++                           WHERE o.id_usuario_criador = r.id_usuario AND o.id_area = %(a)s::int)
++               OR EXISTS (SELECT 1 FROM denuncias_usuario d
++                           WHERE d.id_usuario_denunciado = r.id_usuario AND d.id_area = %(a)s::int))
++        ORDER BY r.criado_em
++        LIMIT %(limite)s OFFSET %(desloc)s
++        """,
++        {"a": _escopo(u, id_area), "st": None if situacao == "todos" else situacao,
++         "limite": limite, "desloc": deslocamento},
++        limite,
++        deslocamento,
++    )
++
++
++@router.post("/gestao/recursos/{id_recurso}/responder")
++def responder(id_recurso: Id, dados: RespostaIn, u=Depends(Gestao), conn=Depends(get_conn)):
++    with _regras_do_banco():
++        conn.execute(
++            "SELECT gestao_responder_recurso(%s, %s, %s, %s)",
++            (u["id_usuario"], id_recurso, dados.aceitar, dados.resposta),
++        )
++    return {"mensagem": "Conta reativada." if dados.aceitar else "Recurso negado."}
+diff --git a/web/js/app.js b/web/js/app.js
+index 199dcb3..f93f70e 100644
+--- a/web/js/app.js
++++ b/web/js/app.js
+@@ -117,6 +117,7 @@ const NAV = {
+     { r: "gestao/mapa", n: "Mapa Inteligente", i: "pin" },
+     { r: "gestao/triagem", n: "Triagem da IA", i: "camera" },
+     { r: "gestao/sinalizacoes", n: "Sinalizações", i: "alert" },
++    { r: "gestao/recursos", n: "Recursos", i: "users" },
+     { r: "gestao/estatisticas", n: "Estatísticas e Relatórios", i: "chart" },
+     { r: "gestao/alertas", n: "Alertas por E-mail", i: "bell" },
+     { r: "perfil", n: "Meu Perfil", i: "user" },
+@@ -131,6 +132,7 @@ const NAV = {
+     { r: "gestao/mapa", n: "Mapa Inteligente", i: "pin" },
+     { r: "gestao/triagem", n: "Triagem da IA", i: "camera" },
+     { r: "gestao/sinalizacoes", n: "Sinalizações", i: "alert" },
++    { r: "gestao/recursos", n: "Recursos", i: "users" },
+     { r: "gestao/estatisticas", n: "Estatísticas e Relatórios", i: "chart" },
+     { r: "gestao/alertas", n: "Alertas por E-mail", i: "bell" },
+     { r: "perfil", n: "Meu Perfil", i: "user" },
+@@ -428,6 +430,16 @@ function telaEntrar() {
+       toast("Bem-vindo(a), " + sessao.usuario.nome.split(" ")[0]);
+       location.hash = homeDo(sessao.papel);
+     } catch (e) {
++      if (e.status === 403 && /suspensa/i.test(e.message)) {
++        const texto = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Explique por que a conta deve ser reativada (mínimo de 20 letras)" });
++        modal({ titulo: "Conta suspensa", corpo: h("div", { class: "form" }, h("p", {}, e.message), campo("Seu recurso", texto)), acoes: [
++          { texto: "Fechar", classe: "btn-sec" },
++          { texto: "Enviar recurso", classe: "btn-pri", onclick: async () => {
++            try { const r = await api("POST", "/contas/recurso", { corpo: { email, senha: fd.get("senha"), texto: texto.value.trim() }, semAuth: true }); toast(r.mensagem); }
++            catch (x) { toast(x.message, "erro"); return false; }
++          } },
++        ] });
++      }
+       if (e.status === 403 && /confirme seu e-mail/i.test(e.message)) {
+         estado.emailPendente = email;
+         location.hash = "#/verificar?email=" + encodeURIComponent(email);
+diff --git a/web/js/gestao.js b/web/js/gestao.js
+index e204a5e..3d2d4e9 100644
+--- a/web/js/gestao.js
++++ b/web/js/gestao.js
+@@ -115,8 +115,10 @@ function telaListaOcorrencias(tituloPagina, subPagina) {
+   const recarregar = async () => {
+     corpo.replaceChildren(carregando());
+     try {
+-      const r = await api("GET", "/gestao/ocorrencias", { query: comArea({ status: f.status, tipo: f.tipo, gravidade: f.gravidade, ordenar: f.ordenar, limite: pag.limite, deslocamento: pag.deslocamento }) });
+-      const itens = f.busca ? r.itens.filter((o) => String(o.id_ocorrencia).includes(f.busca.replace("#", ""))) : r.itens;
++      const r = await api("GET", "/gestao/ocorrencias", { query: comArea(f.busca
++        ? { codigo: f.busca, status: "todas", limite: pag.limite, deslocamento: 0 } // o código vale para qualquer página e status
++        : { status: f.status, tipo: f.tipo, gravidade: f.gravidade, ordenar: f.ordenar, limite: pag.limite, deslocamento: pag.deslocamento }) });
++      const itens = r.itens;
+       corpo.replaceChildren(
+         h("div", { class: "tabela-w" }, h("table", {},
+           h("thead", {}, h("tr", {}, ["", "Código", "Tipo", "Localização", "Registro", "Gravidade", "Status", "Ações"].map((t, i) => h("th", { style: i === 0 ? { width: "40px" } : {} }, t)))),
+@@ -139,7 +141,7 @@ function telaListaOcorrencias(tituloPagina, subPagina) {
+     h("option", { value: "" }, "Todas as gravidades"), h("option", { value: "leve" }, "Baixa"), h("option", { value: "moderado" }, "Média"), h("option", { value: "grave" }, "Alta"));
+   const selOrd = h("select", { class: "entrada", onchange: (e) => { f.ordenar = e.target.value; pag.deslocamento = 0; recarregar(); } },
+     h("option", { value: "prioridade" }, "Prioridade"), h("option", { value: "recentes" }, "Mais recentes"), h("option", { value: "antigas" }, "Mais antigas"));
+-  const busca = h("input", { class: "entrada", placeholder: "Buscar por código (ex.: 282823)", style: { minWidth: "240px" }, oninput: debounce((e) => { f.busca = e.target.value.trim(); recarregar(); }, 350) });
++  const busca = h("input", { class: "entrada", placeholder: "Buscar por código (ex.: 282823)", style: { minWidth: "240px" }, oninput: debounce((e) => { f.busca = e.target.value.replace(/\D/g, "").slice(0, 18); pag.deslocamento = 0; recarregar(); }, 350) });
+   const chips = h("div", { class: "filtros" }, chipsSt.map(([v, t]) => h("button", { class: "chip " + (f.status === v ? "ativo" : ""), "data-st": v, onclick: () => { f.status = v; pag.deslocamento = 0; document.querySelectorAll("[data-st]").forEach((c) => c.classList.toggle("ativo", c.dataset.st === v)); recarregar(); } }, t)));
+   recarregar();
+   return {
+@@ -177,7 +179,51 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
+       renderRota();
+     } catch (e) { toast(e.message, "erro"); }
+   };
+-  const btnResolver = h("button", { class: "btn btn-pre btn-bloco", disabled: o.status === "resolvida", onclick: () => acoesStatus("resolvida"), html: ic("check", 18) + "<span>Marcar como Resolvida</span>" });
++  const enviarDepois = async (arquivo) => {
++    const fd = new FormData();
++    fd.append("arquivo", arquivo, arquivo.name || "depois.jpg");
++    fd.append("fonte", "galeria");
++    fd.append("momento", "depois");
++    await api("POST", `/ocorrencias/${id}/fotos`, { arquivo: fd });
++  };
++  const confirmarResolucao = (extra = {}) => {
++    const foto = h("input", { class: "entrada", type: "file", accept: "image/*" });
++    modal({
++      titulo: `Resolver a ocorrência #${id}?`,
++      corpo: h("div", { class: "form" }, h("p", {}, "Confirme que o serviço foi feito."), campo("Foto do depois (opcional)", foto)),
++      acoes: [
++        { texto: "Cancelar", classe: "btn-sec" },
++        { texto: "Confirmar resolução", classe: "btn-pri", onclick: async () => {
++          try { await api("POST", `/gestao/ocorrencias/${id}/status`, { corpo: { status: "resolvida", ...extra } }); }
++          catch (e) { toast(e.message, "erro"); return false; }
++          try { if (foto.files[0]) await enviarDepois(foto.files[0]); toast("Ocorrência resolvida."); }
++          catch (e) { toast("Resolvida, mas a foto não foi enviada: " + e.message, "erro"); }
++          renderRota();
++        } },
++      ],
++    });
++  };
++  const inpDepois = h("input", { class: "sr", type: "file", accept: "image/*", onchange: async (e) => {
++    if (!e.target.files[0]) return;
++    try { await enviarDepois(e.target.files[0]); toast("Foto do depois enviada."); renderRota(); }
++    catch (x) { toast(x.message, "erro"); }
++  } });
++  const btnDepois = o.status === "resolvida" ? h("label", { class: "btn btn-sec btn-bloco", html: ic("camera", 18) + "<span>Adicionar foto do depois</span>" }, inpDepois) : null;
++  const btnSuspender = o.id_usuario_criador && sessao.papel === "gestor" ? h("button", { class: "btn btn-perigo btn-bloco", onclick: () => {
++    const motivo = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Motivo (mínimo de 10 letras)" });
++    modal({
++      titulo: `Suspender a conta de ${o.criador_nome}?`,
++      corpo: h("div", { class: "form" }, h("p", {}, "A pessoa perde o acesso até um recurso ser aceito ou o administrador reativar."), campo("Motivo", motivo)),
++      acoes: [
++        { texto: "Cancelar", classe: "btn-sec" },
++        { texto: "Suspender conta", classe: "btn-pri", onclick: async () => {
++          try { await api("POST", `/gestao/usuarios/${o.id_usuario_criador}/suspender`, { corpo: { motivo: motivo.value.trim() } }); toast("Conta suspensa."); }
++          catch (e) { toast(e.message, "erro"); return false; }
++        } },
++      ],
++    });
++  }, html: ic("alert", 18) + "<span>Suspender quem registrou</span>" }) : null;
++  const btnResolver = h("button", { class: "btn btn-pre btn-bloco", disabled: o.status === "resolvida", onclick: () => confirmarResolucao(), html: ic("check", 18) + "<span>Marcar como Resolvida</span>" });
+   const btnDescartar = h("button", { class: "btn btn-perigo btn-bloco", disabled: o.status === "descartada", onclick: () => {
+     if (motivoBox.value.trim().length < 5) { toast("Explique o motivo do descarte (mínimo de 5 letras).", "erro"); return; }
+     acoesStatus("descartada", { justificativa: motivoBox.value.trim() });
+@@ -194,7 +240,8 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
+     if (v === "descartada") { if (motivoBox.value.trim().length < 5) { toast("Explique o motivo do descarte.", "erro"); return; } corpo.justificativa = motivoBox.value.trim(); }
+     if (v === "aberta" && o.status !== "aberta") corpo.justificativa = "Reaberta pela gestão";
+     if (selGravV.value) corpo.gravidade_verificada = selGravV.value;
+-    acoesStatus(v, corpo);
++    if (v === "resolvida" && o.status !== "resolvida") confirmarResolucao(corpo);
++    else acoesStatus(v, corpo);
+   }, html: ic("refresh", 18) + "<span>Atualizar Status</span>" });
+ 
+   // ---- triagem pendente (IA em dúvida)
+@@ -227,7 +274,7 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
+       h("button", { class: "btn btn-sec btn-peq", onclick: async () => { await api("POST", `/gestao/sinalizacoes/${s.id_sinalizacao}/analisar`, { corpo: { resultado: "rejeitada" } }); toast("Aviso rejeitado."); renderRota(); } }, "Rejeitar")) : badge(s.status_analise === "aceita" ? "Aceita" : "Rejeitada", s.status_analise === "aceita" ? "verde" : "cinza")))) : h("p", { class: "muted" }, "Nenhuma sinalização.");
+ 
+   // ---- fotos, detecções e histórico
+-  const galeria = fotosImg.length ? h("div", { class: "fotos" }, fotosImg.map((f, i) => f.src ? h("button", { class: "foto", style: { border: 0, padding: 0, cursor: "pointer" }, onclick: () => modal({ titulo: `Foto ${i + 1}`, corpo: h("img", { src: f.src, class: "card-foto-ampliada", alt: "" }) }) }, h("img", { src: f.src, alt: "" })) : null)) : h("p", { class: "muted" }, "Nenhuma foto enviada.");
++  const galeria = fotosImg.length ? h("div", { class: "fotos" }, fotosImg.map((f, i) => f.src ? h("button", { class: "foto", style: { border: 0, padding: 0, cursor: "pointer" }, onclick: () => modal({ titulo: `Foto ${i + 1}`, corpo: h("img", { src: f.src, class: "card-foto-ampliada", alt: "" }) }) }, h("img", { src: f.src, alt: "" }), f.finalidade === "depois" ? badge("Depois", "verde") : null) : null)) : h("p", { class: "muted" }, "Nenhuma foto enviada.");
+   const detec = (o.deteccoes_ia || []).map((d) => h("div", { class: "linha" }, h("span", {}, rotuloClasse(d.classe_detectada)), h("b", {}, d.confianca !== undefined ? fmtPct(d.confianca * 100) : "")));
+   const hist = (o.historico || []).map((x) => h("div", { class: "ev" },
+     h("div", { class: "bola on" }),
+@@ -260,7 +307,7 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
+               h("div", { class: "campo" }, h("label", {}, "Atualizar status"), selStatus, inpPrincipal, selGravV),
+               btnAtualizar,
+               h("div", { class: "campo" }, h("label", {}, "Motivo (descarte, reabertura ou duplicidade)"), motivoBox),
+-              btnDescartar)),
++              btnDescartar, btnDepois, btnSuspender)),
+           h("div", { class: "cartao" }, h("h3", { html: ic("info", 20) + "<span>Origem da ocorrência</span>" }),
+             h("div", { class: "form", style: { gap: "6px" } }, h("span", { class: "muted" }, "Canal"), h("b", {}, o.canal_registro === "app_cidadao" ? "Cidadão (app)" : "Painel de gestão"), h("span", { class: "muted", style: { marginTop: "8px" } }, "Data do envio"), h("b", {}, fmtData(o.criado_em))))))),
+   };
+@@ -480,4 +527,25 @@ rota("gestao/alertas", ["gestor", "admin"], async () => {
+     shell.classList.add("g-app", "g-" + (area === "gestao" ? pagina || "dash" : area));
+     if (area === "gestao" && (!pagina || pagina === "ocorrencias")) shell.classList.add("g-foto");
+   }).observe(raiz, { childList: true });
+-})();
+\ No newline at end of file
++})();
++// ---------------------------------------------------------------- recursos de contas suspensas
++rota("gestao/recursos", ["gestor", "admin"], async () => {
++  const r = await api("GET", "/gestao/recursos", { query: comArea({ limite: 50 }) });
++  const cartao = (x) => {
++    const resposta = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Resposta (mínimo de 10 letras)" });
++    const responder = async (aceitar) => {
++      try { const res = await api("POST", `/gestao/recursos/${x.id_recurso}/responder`, { corpo: { aceitar, resposta: resposta.value.trim() } }); toast(res.mensagem); renderRota(); }
++      catch (e) { toast(e.message, "erro"); }
++    };
++    return h("div", { class: "cartao form" }, h("b", {}, `${x.nome} (${x.email})`), h("span", { class: "muted" }, fmtData(x.criado_em)), h("p", {}, x.texto),
++      sessao.papel === "gestor" ? resposta : null,
++      sessao.papel === "gestor" ? h("div", { class: "linha" },
++        h("button", { class: "btn btn-pri", onclick: () => responder(true) }, "Aceitar e reativar"),
++        h("button", { class: "btn btn-perigo", onclick: () => responder(false) }, "Negar")) : null);
++  };
++  return {
++    titulo: "Recursos",
++    sub: "Pedidos de revisão de contas suspensas.",
++    corpo: h("div", { class: "conteudo", style: { padding: 0 } }, r.itens.length ? r.itens.map(cartao) : vazio("Nenhum recurso pendente.", "alert")),
++  };
++}, { titulo: "Recursos" });

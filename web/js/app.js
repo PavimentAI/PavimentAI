@@ -117,6 +117,7 @@ const NAV = {
     { r: "gestao/mapa", n: "Mapa Inteligente", i: "pin" },
     { r: "gestao/triagem", n: "Triagem da IA", i: "camera" },
     { r: "gestao/sinalizacoes", n: "Sinalizações", i: "alert" },
+    { r: "gestao/recursos", n: "Recursos", i: "users" },
     { r: "gestao/estatisticas", n: "Estatísticas e Relatórios", i: "chart" },
     { r: "gestao/alertas", n: "Alertas por E-mail", i: "bell" },
     { r: "perfil", n: "Meu Perfil", i: "user" },
@@ -131,6 +132,7 @@ const NAV = {
     { r: "gestao/mapa", n: "Mapa Inteligente", i: "pin" },
     { r: "gestao/triagem", n: "Triagem da IA", i: "camera" },
     { r: "gestao/sinalizacoes", n: "Sinalizações", i: "alert" },
+    { r: "gestao/recursos", n: "Recursos", i: "users" },
     { r: "gestao/estatisticas", n: "Estatísticas e Relatórios", i: "chart" },
     { r: "gestao/alertas", n: "Alertas por E-mail", i: "bell" },
     { r: "perfil", n: "Meu Perfil", i: "user" },
@@ -428,6 +430,16 @@ function telaEntrar() {
       toast("Bem-vindo(a), " + sessao.usuario.nome.split(" ")[0]);
       location.hash = homeDo(sessao.papel);
     } catch (e) {
+      if (e.status === 403 && /suspensa/i.test(e.message)) {
+        const texto = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Explique por que a conta deve ser reativada (mínimo de 20 letras)" });
+        modal({ titulo: "Conta suspensa", corpo: h("div", { class: "form" }, h("p", {}, e.message), campo("Seu recurso", texto)), acoes: [
+          { texto: "Fechar", classe: "btn-sec" },
+          { texto: "Enviar recurso", classe: "btn-pri", onclick: async () => {
+            try { const r = await api("POST", "/contas/recurso", { corpo: { email, senha: fd.get("senha"), texto: texto.value.trim() }, semAuth: true }); toast(r.mensagem); }
+            catch (x) { toast(x.message, "erro"); return false; }
+          } },
+        ] });
+      }
       if (e.status === 403 && /confirme seu e-mail/i.test(e.message)) {
         estado.emailPendente = email;
         location.hash = "#/verificar?email=" + encodeURIComponent(email);

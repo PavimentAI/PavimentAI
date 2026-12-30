@@ -187,6 +187,7 @@ def listar(
     id_area: Annotated[int | None, Query(ge=1, description="Só para admin")] = None,
     limite: Annotated[int, Query(ge=1, le=100)] = 50,
     deslocamento: Annotated[int, Query(ge=0)] = 0,
+    codigo: Annotated[int | None, Query(ge=1, le=2**63 - 1, description="Número da ocorrência")] = None,
     u=Depends(Gestao),
     conn=Depends(get_conn),
 ):
@@ -218,6 +219,7 @@ def listar(
             WHERE (%(area)s::int IS NULL OR o.id_area = %(area)s::int)
               AND (%(status)s::text IS NULL OR o.status = %(status)s::text)
               AND (%(tipo)s::text IS NULL OR o.tipo = %(tipo)s::text)
+              AND (%(codigo)s::bigint IS NULL OR o.id_ocorrencia = %(codigo)s::bigint)
         )
         SELECT *, {PONTUACAO} AS pontuacao, count(*) OVER () AS total FROM base
         WHERE (%(gravidade)s::text IS NULL OR gravidade = %(gravidade)s::text)
@@ -229,6 +231,7 @@ def listar(
             "status": None if status == "todas" else status,
             "tipo": tipo,
             "gravidade": gravidade,
+            "codigo": codigo,
             "limite": limite,
             "desloc": deslocamento,
         },
