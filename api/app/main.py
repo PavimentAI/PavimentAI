@@ -12,7 +12,7 @@ from .db import get_conn, pool, pool_admin
 from .erros import registrar_handlers
 from .notificacoes import laco_de_verificacao
 from .routers import admin, alertas, areas, auth, avisos, cep, fotos, gestao, ocorrencias, sinalizacoes, suspensao
-from .servico_yolo import carregar_modelo
+from .servico_yolo import AREA_GRAVE, AREA_MODERADO, carregar_modelo
 
 log = logging.getLogger("pavimentai")
 
@@ -63,6 +63,17 @@ app.include_router(fotos.router)
 app.include_router(alertas.router)  # antes de gestao: /gestao/alertas não pode cair numa rota de /gestao
 app.include_router(gestao.router)
 app.include_router(suspensao.router)
+
+
+@app.get("/criterios-gravidade", tags=["Ocorrências"])
+def criterios_de_gravidade():
+    """Como a IA estima a gravidade: área da caixa em relação à foto. Ainda é um rascunho."""
+    moderado, grave = round(AREA_MODERADO * 100), round(AREA_GRAVE * 100)
+    return {"status": "rascunho", "niveis": [
+        {"codigo": "leve", "nome": "Baixa", "descricao": f"Buraco ocupa menos de {moderado}% da foto."},
+        {"codigo": "moderado", "nome": "Média", "descricao": f"De {moderado}% até menos de {grave}% da foto."},
+        {"codigo": "grave", "nome": "Alta", "descricao": f"{grave}% da foto ou mais."},
+    ]}
 app.include_router(admin.router)
 app.include_router(sinalizacoes.router)
 app.include_router(avisos.router)

@@ -326,7 +326,10 @@ def enviar_foto(
             conn.execute(
                 """
                 UPDATE ocorrencias
-                SET situacao_ia = CASE WHEN %s THEN 'confirmada'
+                SET situacao_ia = CASE WHEN %s AND NOT EXISTS (
+                                                SELECT 1 FROM usuarios x
+                                                WHERE x.id_usuario = ocorrencias.id_usuario_criador
+                                                  AND x.envio_com_revisao) THEN 'confirmada'
                                        ELSE COALESCE(situacao_ia, 'triagem') END,
                     gravidade_cidadao = COALESCE(gravidade_cidadao, %s)
                 WHERE id_ocorrencia = %s

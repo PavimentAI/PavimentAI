@@ -19,6 +19,14 @@ END $$;
 GRANT USAGE ON SCHEMA public TO pavimentai_app;
 
 -- 3) Tabela de Usuários
+-- As migrações concedem permissões ao admin, então o papel precisa existir desde o começo.
+-- A senha e o LOGIN são definidos depois pelo scripts/criar_papel_admin_db.py.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pavimentai_admin') THEN
+        CREATE ROLE pavimentai_admin NOLOGIN;
+    END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS public.usuarios (
     id_usuario               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nome                     varchar(120) NOT NULL,

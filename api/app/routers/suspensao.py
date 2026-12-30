@@ -131,3 +131,56 @@ def responder(id_recurso: Id, dados: RespostaIn, u=Depends(Gestao), conn=Depends
             (u["id_usuario"], id_recurso, dados.aceitar, dados.resposta),
         )
     return {"mensagem": "Conta reativada." if dados.aceitar else "Recurso negado."}
+
+
+class EnvioRevisaoIn(BaseModel):
+    ativo: bool
+    motivo: Texto = Field(min_length=10)
+
+
+@router.post("/gestao/usuarios/{id_usuario}/envio-revisao")
+def envio_revisao(id_usuario: Id, dados: EnvioRevisaoIn, u=Depends(Gestao), conn=Depends(get_conn)):
+    """Liga ou desliga a revisão obrigatória do que o cidadão enviar."""
+    with _regras_do_banco():
+        conn.execute(
+            "SELECT gestao_definir_envio_revisao(%s, %s, %s, %s)",
+            (u["id_usuario"], id_usuario, dados.ativo, dados.motivo),
+        )
+    return {"envio_com_revisao": dados.ativo}
+
+
+@router.get("/gestao/sinais")
+def sinais_de_abuso(id_area: Annotated[int | None, Query(ge=1)] = None,
+                    u=Depends(Gestao), conn=Depends(get_conn)):
+    """Padrões que merecem um olhar humano. Não suspende ninguém sozinho."""
+    linhas = conn.execute(
+        """
+        WITH cidadaos AS (
+            SELECT DISTINCT c.id_usuario, c.nome, c.status_conta
+            FROM usuarios c JOIN ocorrencias o ON o.id_usuario_criador = c.id_usuario
+            WHERE c.papel = 'cidadao' AND (%(a)s::int IS NULL OR o.id_area = %(a)s::int)
+        )
+        SELECT c.*,
+          (SELECT count(*) FROM midias m WHERE m.id_usuario_envio = c.id_usuario
+              AND EXISTS (SELECT 1 FROM midias x WHERE x.id_midia <> m.id_midia
+                             AND x.hash_arquivo = m.hash_arquivo)) AS foto_repetida,
+          (SELECT count(*) FROM ocorrencias o WHERE o.id_usuario_criador = c.id_usuario
+              AND (o.triagem_decisao = 'recusada' OR (o.status = 'descartada' AND NOT EXISTS (
+                    SELECT 1 FROM historico_status h WHERE h.id_ocorrencia = o.id_ocorrencia
+                       AND h.id_usuario = c.id_usuario AND h.status_novo = 'descartada')))
+          ) AS muitas_recusadas
+        FROM cidadaos c
+        """,
+        {"a": _escopo(u, id_area)},
+    ).fetchall()
+    itens = []
+    for linha in linhas:
+        sinais = []
+        if linha["foto_repetida"]:
+            sinais.append({"codigo": "foto_repetida", "total": linha["foto_repetida"]})
+        if linha["muitas_recusadas"] >= 3:  # cancelamento feito pelo próprio cidadão não conta
+            sinais.append({"codigo": "muitas_recusadas", "total": linha["muitas_recusadas"]})
+        if sinais:
+            itens.append({"id_usuario": linha["id_usuario"], "nome": linha["nome"],
+                          "status_conta": linha["status_conta"], "sinais": sinais})
+    return {"itens": itens}

@@ -9,3 +9,7 @@ api/uploads/
 *.zip
 datasets/
 web/js/cidadao.js.bak
+# dados reais nunca vão para o Git
+backups/
+api/uploads*/
+*.dump

@@ -204,6 +204,10 @@ def criar(dados: OcorrenciaIn, u=Depends(usuario_atual), conn=Depends(get_conn))
                 },
             )
 
+    em_revisao = conn.execute(
+        "SELECT envio_com_revisao FROM usuarios WHERE id_usuario = %s", (u["id_usuario"],)
+    ).fetchone()["envio_com_revisao"]
+
     # 4) Grava a ocorrência, o primeiro item do histórico e a auditoria
     canal = "app_cidadao" if u["papel"] == "cidadao" else "painel_gestao"
     o = conn.execute(
@@ -226,6 +230,12 @@ def criar(dados: OcorrenciaIn, u=Depends(usuario_atual), conn=Depends(get_conn))
             id_area,
         ),
     ).fetchone()
+
+    if em_revisao:  # a gestão pediu revisão: vai para a triagem antes de aparecer
+        o = conn.execute(
+            f"UPDATE ocorrencias SET situacao_ia = 'triagem' WHERE id_ocorrencia = %s RETURNING {COLUNAS}",
+            (o["id_ocorrencia"],),
+        ).fetchone()
 
     conn.execute(
         """

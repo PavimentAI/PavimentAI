@@ -1,0 +1,8 @@
+**/.env
+**/.env.*
+backups/
+api/uploads*/
+**/__pycache__/
+**/venv/
+**/.venv/
+.git/
