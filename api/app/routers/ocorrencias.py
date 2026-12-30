@@ -617,6 +617,23 @@ def minhas(
     )
 
 
+@router.get("/minhas/resumo")
+def resumo_minhas(u=Depends(usuario_atual), conn=Depends(get_conn)):
+    """Totais para os cartões do início, contando todas as ocorrências da pessoa."""
+    return conn.execute(
+        """
+        SELECT
+            count(*) FILTER (WHERE status = 'resolvida') AS resolvidas,
+            count(*) FILTER (WHERE status IN ('descartada', 'duplicada')) AS descartadas,
+            count(*) FILTER (WHERE status = 'aberta' AND verificada_em IS NULL) AS analise,
+            count(*) FILTER (WHERE status = 'aberta' AND verificada_em IS NOT NULL) AS abertas
+        FROM ocorrencias
+        WHERE id_usuario_criador = %s
+        """,
+        (u["id_usuario"],),
+    ).fetchone()
+
+
 @router.get("/tipos")
 def listar_tipos(conn=Depends(get_conn)):
     """Tipos de ocorrência ativos, com as categorias de cada um (para o app montar o formulário)."""

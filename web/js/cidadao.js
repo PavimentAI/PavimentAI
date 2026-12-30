@@ -173,15 +173,11 @@ function cartaoOcorrencia(o, extra) {
 // ---------------------------------------------------------------- início
 rota("inicio", ["cidadao"], async () => {
   const u = sessao.usuario;
-  const pag = await api("GET", "/ocorrencias/minhas", { query: { limite: 100 } });
+  const [pag, cont] = await Promise.all([
+    api("GET", "/ocorrencias/minhas", { query: { limite: 3 } }),
+    api("GET", "/ocorrencias/minhas/resumo"),
+  ]);
   const itens = pag.itens;
-  const cont = { abertas: 0, analise: 0, resolvidas: 0, descartadas: 0 };
-  itens.forEach((o) => {
-    if (o.status === "resolvida") cont.resolvidas++;
-    else if (o.status === "descartada" || o.status === "duplicada") cont.descartadas++;
-    else if (!o.verificada_em) cont.analise++;
-    else cont.abertas++;
-  });
   const kpi = (cls, icone, valor, rot) => h("div", { class: "kpi " + cls },
     h("span", { html: ic(icone, 26) }), h("div", { class: "valor" }, fmtNum(valor)), h("div", { class: "rotulo" }, rot));
   const recentes = itens.slice(0, 3).map((o) => cartaoOcorrencia(o));
