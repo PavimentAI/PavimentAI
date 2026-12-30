@@ -4,6 +4,7 @@ const ROTAS_ACESSO = ["entrar", "cadastro", "verificar", "esqueci", "redefinir"]
 const estado = {
   areas: [],        // áreas públicas (/areas) com o contorno de cada cidade
   adminAreas: [],   // todas as cidades, para o admin (/admin/areas)
+  tipos: [],        // tipos ativos, para exibir nomes e filtros em toda a plataforma
   idArea: null,     // cidade escolhida pelo admin no topo
   emailPendente: "",
   versao: 0,
@@ -222,7 +223,7 @@ function montarCasca(rt) {
   const cidade = nomeCidade(idAreaAtual());
   const ativo = (r) => (rt.nav === r ? "ativo" : "");
 
-  const menu = h("nav", { class: "nav" },
+  const menu = h("nav", { class: papel === "admin" ? "nav nav-admin" : "nav" },
     NAV[papel].map((n) => h("a", {
       href: "#/" + n.r,
       class: ativo(n.r),
@@ -231,7 +232,7 @@ function montarCasca(rt) {
       html: ic(n.i, 19) + `<span>${n.n}</span>` + (n.r === "notificacoes" ? "" : ""),
     })));
 
-  const side = h("aside", { class: "side", id: "side", "aria-label": "Menu" },
+  const side = h("aside", { class: papel === "admin" ? "side side-admin" : "side", id: "side", "aria-label": "Menu" },
     h("a", { class: "logo", href: homeDo(papel), html: logoHtml(SUB_PAPEL[papel]) }),
     menu,
     h("div", { class: "side-rodape" },
@@ -564,12 +565,21 @@ async function carregarBase() {
     const g = await api("GET", "/areas", { semAuth: true });
     estado.areas = g.features.map((f) => ({ ...f.properties, feature: f }));
   } catch (e) { estado.areas = []; }
+  try {
+    estado.tipos = await api("GET", "/ocorrencias/tipos", { semAuth: true });
+  } catch (e) {
+    estado.tipos = [];
+    console.error("Não foi possível carregar os tipos de ocorrência.", e);
+  }
   if (sessao.papel === "admin") {
     try {
       estado.adminAreas = await api("GET", "/admin/areas");
       if (!estado.idArea || !estado.adminAreas.some((a) => a.id_area === estado.idArea)) {
-        const ativa = estado.adminAreas.find((a) => a.ativa) || estado.adminAreas[0];
-        estado.idArea = ativa ? ativa.id_area : null;
+        const ativaComDados = estado.adminAreas.find((a) => a.ativa && a.ocorrencias_total > 0);
+        const comDados = estado.adminAreas.find((a) => a.ocorrencias_total > 0);
+        const ativa = estado.adminAreas.find((a) => a.ativa);
+        const inicial = ativaComDados || comDados || ativa || estado.adminAreas[0];
+        estado.idArea = inicial ? inicial.id_area : null;
       }
     } catch (e) { estado.adminAreas = []; }
   }

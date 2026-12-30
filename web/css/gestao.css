@@ -30,6 +30,8 @@
 .g-dash .kpi:nth-child(4) .rotulo,.g-ocorrencias .kpi:nth-child(4) .rotulo{color:#fff}
 
 /* tabelas */
+.g-app .tabela-w{width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.g-app .tabela-w:not(.compacta) table{min-width:820px}
 .g-app table{width:100%;border-collapse:collapse}
 .g-app thead th{background:#22211e;color:#fff;text-align:left;padding:11px 12px;text-transform:none;font-size:13px}
 .g-app tbody td{padding:9px 12px;border-bottom:1px solid #eee4cf}

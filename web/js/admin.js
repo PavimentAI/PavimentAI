@@ -165,17 +165,42 @@ function abrirPromover(u) {
 
 rota("admin/administradores", ["admin"], async () => {
   const busca = { v: "" };
+  const pag = { limite: 50, deslocamento: 0 };
   const corpo = h("div");
   const carregar = async () => {
     corpo.replaceChildren(carregando());
     try {
-      const r = await api("GET", "/admin/usuarios", { query: { papel: "gestor", busca: busca.v || undefined, limite: 50 } });
-      corpo.replaceChildren(h("div", { class: "tabela-w" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Nome", "E-mail", "Cidade que administra", "Status", "Ações"].map((t) => h("th", {}, t)))),
-        h("tbody", {}, r.itens.length ? r.itens.map((u) => h("tr", {},
-          h("td", {}, h("b", {}, u.nome)), h("td", {}, u.email), h("td", {}, u.cidade_gestao || "—"),
+      const r = await api("GET", "/admin/usuarios", { query: { papel: "gestor", busca: busca.v || undefined, limite: pag.limite, deslocamento: pag.deslocamento } });
+      const linhas = r.itens.map((u) => {
+        const remover = h("button", {
+          class: "btn btn-perigo btn-peq",
+          onclick: async () => {
+            if (await confirmar(`Remover ${u.nome} da gestão? Ela volta a ser cidadã.`, { ok: "Remover", perigo: true })) {
+              await api("POST", `/admin/usuarios/${u.id_usuario}/papel`, { corpo: { papel: "cidadao" } });
+              toast("Papel alterado.");
+              carregar();
+            }
+          },
+        }, "Remover gestão");
+        return h("tr", {},
+          h("td", {}, h("b", {}, u.nome)),
+          h("td", {}, u.email),
+          h("td", {}, u.cidade_gestao || "—"),
           h("td", {}, badge(u.status_conta === "ativa" ? "Ativo" : u.status_conta, u.status_conta === "ativa" ? "verde" : "cinza")),
-          h("td", {}, h("button", { class: "btn btn-perigo btn-peq", onclick: async () => { if (await confirmar(`Remover ${u.nome} da gestão? Ela volta a ser cidadã.`, { ok: "Remover", perigo: true })) { await api("POST", `/admin/usuarios/${u.id_usuario}/papel`, { corpo: { papel: "cidadao" } }); toast("Papel alterado."); carregar(); } } }, "Remover gestão")))) : h("tr", {}, h("td", { colspan: 5 }, vazio("Nenhum gestor cadastrado.", "shield")))))));
+          h("td", {}, remover));
+      });
+      const corpoTabela = linhas.length
+        ? linhas
+        : [h("tr", {}, h("td", { colspan: 5 }, vazio("Nenhum gestor cadastrado.", "shield")))];
+      const tabela = h("div", { class: "tabela-w" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Nome", "E-mail", "Cidade que administra", "Status", "Ações"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, corpoTabela)));
+      corpo.replaceChildren(tabela, paginacao({
+        total: r.total,
+        limite: pag.limite,
+        deslocamento: pag.deslocamento,
+        aoMudar: (d) => { pag.deslocamento = d; carregar(); },
+      }));
     } catch (e) { corpo.replaceChildren(erroTela(e)); }
   };
   // busca para promover alguém (qualquer papel)
@@ -194,7 +219,7 @@ rota("admin/administradores", ["admin"], async () => {
     sub: "Gestores responsáveis por cada cidade.",
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
       h("div", { class: "cartao" }, h("h3", { html: ic("search", 20) + "<span>Promover alguém a gestor</span>" }), campoBusca, h("div", { style: { marginTop: "12px" } }, resBusca)),
-      h("div", { class: "filtros" }, h("input", { class: "entrada", placeholder: "Filtrar gestores…", oninput: debounce((e) => { busca.v = e.target.value.trim(); carregar(); }, 350) })),
+      h("div", { class: "filtros" }, h("input", { class: "entrada", placeholder: "Filtrar gestores…", oninput: debounce((e) => { busca.v = e.target.value.trim(); pag.deslocamento = 0; carregar(); }, 350) })),
       corpo),
   };
 }, { titulo: "Administradores Municipais" });
@@ -230,6 +255,11 @@ rota("admin/cidadaos", ["admin"], async () => {
 rota("admin/monitoramento", ["admin"], async () => telaListaOcorrencias("Monitoramento de Ocorrências", "Acompanhe as ocorrências da cidade selecionada no topo, com filtros por tipo, gravidade e status."), { titulo: "Monitoramento de Ocorrências" });
 
 // ---------------------------------------------------------------- tipos de ocorrência
+async function atualizarTiposAtivos() {
+  try { estado.tipos = await api("GET", "/ocorrencias/tipos", { semAuth: true }); }
+  catch (e) { console.error("O catálogo de tipos ativos não foi atualizado.", e); }
+}
+
 function formTipo(t) {
   const codigo = h("input", { class: "entrada", value: t ? t.codigo : "", placeholder: "ex.: bueiro", pattern: "^[a-z][a-z0-9_]{1,19}$", disabled: !!t, required: true });
   const nome = h("input", { class: "entrada", value: t ? t.nome : "", minlength: 2, maxlength: 60, required: true });
@@ -269,6 +299,7 @@ rota("admin/tipos", ["admin"], async () => {
           try {
             if (t) await api("PATCH", `/admin/tipos/${t.codigo}`, { corpo: f.dados() });
             else await api("POST", "/admin/tipos", { corpo: f.dados() });
+            await atualizarTiposAtivos();
             toast("Tipo salvo.");
             renderRota();
           } catch (e) { f.erro.textContent = e.message; return false; }
@@ -276,9 +307,11 @@ rota("admin/tipos", ["admin"], async () => {
       }],
     });
   };
-  const alternar = async (t, ativo) => {
-    try { await api("PATCH", `/admin/tipos/${t.codigo}`, { corpo: { ativo } }); toast(ativo ? "Tipo ativado." : "Tipo desativado."); renderRota(); }
-    catch (e) { toast(e.message, "erro"); }
+  const alternar = async (t, ativo, controle) => {
+    controle.disabled = true;
+    try { await api("PATCH", `/admin/tipos/${t.codigo}`, { corpo: { ativo } }); await atualizarTiposAtivos(); toast(ativo ? "Tipo ativado." : "Tipo desativado."); renderRota(); }
+    catch (e) { controle.checked = t.ativo; toast(e.message, "erro"); }
+    finally { controle.disabled = false; }
   };
   return {
     titulo: "Tipos de Ocorrência",
@@ -292,7 +325,7 @@ rota("admin/tipos", ["admin"], async () => {
           h("td", {}, t.usa_gravidade ? "Sim" : "Não"),
           h("td", {}, (t.categorias || []).length ? h("div", { class: "linha" }, t.categorias.map((c) => h("span", { class: "tag" }, ROTULO_CATEGORIA[c] || c))) : "—"),
           h("td", {}, fmtNum(t.ocorrencias)),
-          h("td", {}, h("label", { class: "switch" }, h("input", { type: "checkbox", checked: t.ativo, onchange: (e) => alternar(t, e.target.checked) }), h("span", {}))),
+          h("td", {}, h("label", { class: "switch" }, h("input", { type: "checkbox", checked: t.ativo, onchange: (e) => alternar(t, e.target.checked, e.target) }), h("span", {}))),
           h("td", {}, h("button", { class: "btn btn-sec btn-peq", onclick: () => abrir(t), html: ic("edit", 14) + "<span>Editar</span>" }))))))),
     ),
   };

@@ -1,7 +1,7 @@
 // Gestão municipal (gestor e admin): dashboard, ocorrências, triagem da IA, mapa, sinalizações, estatísticas e alertas.
 
 const COR_TIPO = { buraco: "#d9453d", acessibilidade: "#f6c744" };
-const ROTULO_TIPO_CURTO = (t) => (t === "acessibilidade" ? "Acessibilidade" : t === "buraco" ? "Buraco" : t);
+const ROTULO_TIPO_CURTO = (t) => nomeTipo(t, estado.tipos);
 
 const ROTULO_CLASSE = { buraco: "Buraco", pothole: "Buraco" };
 const rotuloClasse = (c) => (c ? ROTULO_CLASSE[String(c).toLowerCase()] || c : "Classe não informada");
@@ -22,6 +22,16 @@ function anel(valor, cor = "#f6c744") {
       h("circle", { cx: 50, cy: 50, r, fill: "none", stroke: "#e7e4dc", "stroke-width": 9 }),
       h("circle", { cx: 50, cy: 50, r, fill: "none", stroke: cor, "stroke-width": 9, "stroke-linecap": "round", "stroke-dasharray": `${(c * p) / 100} ${c}` })),
     h("b", {}, fmtPct(p)));
+}
+
+async function analisarSinalizacao(id, resultado, aposSucesso) {
+  try {
+    await api("POST", `/gestao/sinalizacoes/${id}/analisar`, { corpo: { resultado } });
+    toast(resultado === "aceita" ? "Aviso aceito." : "Aviso rejeitado.");
+    aposSucesso();
+  } catch (e) {
+    toast(e.message, "erro");
+  }
 }
 
 // ---------------------------------------------------------------- dashboard
@@ -71,13 +81,13 @@ rota("gestao", ["gestor", "admin"], async () => {
     h("thead", {}, h("tr", {}, ["Código", "Tipo", "Registro", "Gravidade", "Status"].map((t) => h("th", {}, t)))),
     h("tbody", {}, recentes.itens.map((o) => h("tr", { class: "clicavel", onclick: () => { location.hash = "#/gestao/ocorrencia/" + o.id_ocorrencia; } },
       h("td", {}, h("b", {}, "#" + o.id_ocorrencia)),
-      h("td", {}, h("span", { class: "linha", html: iconeTipo(o.tipo, 16) + `<span>${ROTULO_TIPO_CURTO(o.tipo)}</span>` })),
+      h("td", {}, h("span", { class: "linha" }, h("span", { html: iconeTipo(o.tipo, 16) }), h("span", {}, ROTULO_TIPO_CURTO(o.tipo)))),
       h("td", {}, fmtData(o.criado_em)),
       h("td", {}, gravBadge(o.gravidade)),
       h("td", {}, statusBadge(o)))))));
 
   return {
-    titulo: "Olá, Gestor! 👋",
+    titulo: `Olá, ${sessao.usuario.nome.split(/\s+/)[0]}! 👋`,
     sub: `Acompanhe e gerencie as ocorrências de infraestrutura urbana de ${nomeCidade(idAreaAtual())}.`,
     acoes: [h("a", { class: "btn btn-pri", href: "#/gestao/estatisticas", html: ic("chart", 18) + "<span>Ver relatório completo</span>" })],
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
@@ -110,9 +120,75 @@ rota("gestao", ["gestor", "admin"], async () => {
 function telaListaOcorrencias(tituloPagina, subPagina) {
   const f = { status: "aberta", tipo: "", gravidade: "", ordenar: "prioridade", busca: "" };
   const pag = { limite: 10, deslocamento: 0 };
+  const tipos = estado.tipos.length ? estado.tipos : [
+    { codigo: "buraco", nome: "Buraco" },
+    { codigo: "acessibilidade", nome: "Acessibilidade" },
+  ];
   const corpo = h("div");
+  const selecionadas = new Map();
+  const selecaoTexto = h("span", { class: "muted" }, "Nenhuma ocorrência selecionada nesta página.");
+  const selStatusLote = h("select", { class: "entrada", "aria-label": "Novo status para as ocorrências selecionadas" },
+    h("option", { value: "" }, "Escolha o novo status"),
+    h("option", { value: "aberta" }, "Reabrir"),
+    h("option", { value: "resolvida" }, "Marcar como resolvida"),
+    h("option", { value: "descartada" }, "Descartar"));
+  const btnAplicarLote = h("button", { class: "btn btn-pri", disabled: true, onclick: async () => {
+    const novoStatus = selStatusLote.value;
+    if (!novoStatus) { toast("Escolha o status para atualizar.", "erro"); return; }
+    if (!selecionadas.size) { toast("Selecione ao menos uma ocorrência.", "erro"); return; }
+    const invalidas = Array.from(selecionadas.entries()).filter(([, atual]) =>
+      atual !== novoStatus && atual !== "aberta" && novoStatus !== "aberta");
+    if (invalidas.length) {
+      toast("Para resolver ou descartar em lote, selecione apenas ocorrências abertas.", "erro");
+      return;
+    }
+    const pendentes = Array.from(selecionadas.entries()).filter(([, atual]) => atual !== novoStatus);
+    if (!pendentes.length) { toast("As ocorrências selecionadas já estão nesse status.", "erro"); return; }
+    const aplicar = async (justificativa) => {
+      const falhas = [];
+      let atualizadas = 0;
+      for (const [id] of pendentes) {
+        try {
+          await api("POST", `/gestao/ocorrencias/${id}/status`, {
+            corpo: { status: novoStatus, ...(novoStatus === "aberta" ? { justificativa: "Reaberta pela gestão" } : {}), ...(justificativa ? { justificativa } : {}) },
+          });
+          atualizadas++;
+        } catch (e) {
+          falhas.push(`#${id}: ${e.message}`);
+        }
+      }
+      selecionadas.clear();
+      selStatusLote.value = "";
+      toast(falhas.length
+        ? `${atualizadas} atualizada(s); falha(s): ${falhas.join("; ")}`
+        : `${atualizadas} ocorrência(s) atualizada(s).`, falhas.length ? "erro" : "ok");
+      recarregar();
+    };
+    if (novoStatus === "descartada") {
+      const justificativa = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Motivo do descarte (mínimo de 5 letras)" });
+      modal({
+        titulo: `Descartar ${pendentes.length} ocorrência(s)?`,
+        corpo: h("div", { class: "campo" }, h("label", {}, "Motivo"), justificativa),
+        acoes: [
+          { texto: "Cancelar", classe: "btn-sec" },
+          { texto: "Descartar", classe: "btn-perigo", onclick: async () => {
+            if (justificativa.value.trim().length < 5) { toast("Explique o motivo do descarte (mínimo de 5 letras).", "erro"); return false; }
+            await aplicar(justificativa.value.trim());
+          } },
+        ],
+      });
+    } else {
+      await aplicar();
+    }
+  } }, "Aplicar");
+  const barraLote = h("div", { class: "linha", style: { justifyContent: "space-between", margin: "10px 0", flexWrap: "wrap" } },
+    selecaoTexto,
+    h("div", { class: "linha", style: { flexWrap: "wrap" } }, selStatusLote, btnAplicarLote));
   const chipsSt = [["aberta", "Abertas"], ["resolvida", "Resolvidas"], ["descartada", "Descartadas"], ["duplicada", "Duplicadas"], ["todas", "Todas"]];
   const recarregar = async () => {
+    selecionadas.clear();
+    selecaoTexto.textContent = "Nenhuma ocorrência selecionada nesta página.";
+    btnAplicarLote.disabled = true;
     corpo.replaceChildren(carregando());
     try {
       const r = await api("GET", "/gestao/ocorrencias", { query: comArea(f.busca
@@ -121,11 +197,27 @@ function telaListaOcorrencias(tituloPagina, subPagina) {
       const itens = r.itens;
       corpo.replaceChildren(
         h("div", { class: "tabela-w" }, h("table", {},
-          h("thead", {}, h("tr", {}, ["", "Código", "Tipo", "Localização", "Registro", "Gravidade", "Status", "Ações"].map((t, i) => h("th", { style: i === 0 ? { width: "40px" } : {} }, t)))),
+          h("thead", {}, h("tr", {},
+            h("th", { style: { width: "40px" } }, h("input", { type: "checkbox", "aria-label": "Selecionar todas nesta página", onchange: (e) => {
+              selecionadas.clear();
+              if (e.target.checked) itens.forEach((o) => selecionadas.set(o.id_ocorrencia, o.status));
+              corpo.querySelectorAll("tbody input[type=checkbox]").forEach((caixa) => { caixa.checked = e.target.checked; });
+              selecaoTexto.textContent = `${selecionadas.size} ocorrência(s) selecionada(s) nesta página.`;
+              btnAplicarLote.disabled = !selecionadas.size;
+            } })),
+            ["Código", "Tipo", "Localização", "Registro", "Gravidade", "Status", "Ações"].map((t) => h("th", {}, t)))),
           h("tbody", {}, itens.length ? itens.map((o) => h("tr", {},
-            h("td", {}, h("input", { type: "checkbox", "aria-label": "Selecionar" })),
+            h("td", {}, h("input", { type: "checkbox", "aria-label": `Selecionar ocorrência #${o.id_ocorrencia}`, onchange: (e) => {
+              if (e.target.checked) selecionadas.set(o.id_ocorrencia, o.status);
+              else selecionadas.delete(o.id_ocorrencia);
+              selecaoTexto.textContent = `${selecionadas.size} ocorrência(s) selecionada(s) nesta página.`;
+              btnAplicarLote.disabled = !selecionadas.size;
+              const caixas = corpo.querySelectorAll("tbody input[type=checkbox]");
+              const tudo = corpo.querySelector("thead input[type=checkbox]");
+              if (tudo) tudo.checked = caixas.length > 0 && Array.from(caixas).every((caixa) => caixa.checked);
+            } })),
             h("td", {}, h("b", {}, "#" + o.id_ocorrencia)),
-            h("td", {}, h("span", { class: "linha", html: iconeTipo(o.tipo, 16) + `<span>${ROTULO_TIPO_CURTO(o.tipo)}</span>` })),
+            h("td", {}, h("span", { class: "linha" }, h("span", { html: iconeTipo(o.tipo, 16) }), h("span", {}, nomeTipo(o.tipo, tipos)))),
             h("td", {}, `${o.latitude.toFixed(5)}, ${o.longitude.toFixed(5)}`, o.qtd_fotos ? h("div", { class: "ajuda" }, `${o.qtd_fotos} foto(s)`) : null),
             h("td", {}, fmtData(o.criado_em)),
             h("td", {}, gravBadge(o.gravidade)),
@@ -136,7 +228,8 @@ function telaListaOcorrencias(tituloPagina, subPagina) {
     } catch (e) { corpo.replaceChildren(erroTela(e)); }
   };
   const selTipo = h("select", { class: "entrada", onchange: (e) => { f.tipo = e.target.value; pag.deslocamento = 0; recarregar(); } },
-    h("option", { value: "" }, "Todos os tipos"), h("option", { value: "buraco" }, "Buraco"), h("option", { value: "acessibilidade" }, "Acessibilidade"));
+    h("option", { value: "" }, "Todos os tipos"),
+    tipos.map((t) => h("option", { value: t.codigo }, t.nome)));
   const selGrav = h("select", { class: "entrada", onchange: (e) => { f.gravidade = e.target.value; pag.deslocamento = 0; recarregar(); } },
     h("option", { value: "" }, "Todas as gravidades"), h("option", { value: "leve" }, "Baixa"), h("option", { value: "moderado" }, "Média"), h("option", { value: "grave" }, "Alta"));
   const selOrd = h("select", { class: "entrada", onchange: (e) => { f.ordenar = e.target.value; pag.deslocamento = 0; recarregar(); } },
@@ -150,6 +243,7 @@ function telaListaOcorrencias(tituloPagina, subPagina) {
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
       h("div", { class: "filtros" }, busca, selTipo, selGrav, selOrd),
       chips,
+      barraLote,
       corpo),
   };
 }
@@ -270,8 +364,8 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
   const blocoSinais = sinais.length ? h("div", { class: "lista" }, sinais.map((s) => h("div", { class: "item", style: { cursor: "default" } },
     h("div", { class: "corpo" }, h("div", { class: "titulo" }, ROTULO_MOTIVO[s.motivo] || s.motivo), h("div", { class: "sub" }, s.descricao || "Sem descrição"), h("div", { class: "sub" }, fmtData(s.criada_em))),
     s.status_analise === "pendente" ? h("div", { class: "linha" },
-      h("button", { class: "btn btn-pri btn-peq", onclick: async () => { await api("POST", `/gestao/sinalizacoes/${s.id_sinalizacao}/analisar`, { corpo: { resultado: "aceita" } }); toast("Aviso aceito."); renderRota(); } }, "Aceitar"),
-      h("button", { class: "btn btn-sec btn-peq", onclick: async () => { await api("POST", `/gestao/sinalizacoes/${s.id_sinalizacao}/analisar`, { corpo: { resultado: "rejeitada" } }); toast("Aviso rejeitado."); renderRota(); } }, "Rejeitar")) : badge(s.status_analise === "aceita" ? "Aceita" : "Rejeitada", s.status_analise === "aceita" ? "verde" : "cinza")))) : h("p", { class: "muted" }, "Nenhuma sinalização.");
+      h("button", { class: "btn btn-pri btn-peq", onclick: () => analisarSinalizacao(s.id_sinalizacao, "aceita", renderRota) }, "Aceitar"),
+      h("button", { class: "btn btn-sec btn-peq", onclick: () => analisarSinalizacao(s.id_sinalizacao, "rejeitada", renderRota) }, "Rejeitar")) : badge(s.status_analise === "aceita" ? "Aceita" : "Rejeitada", s.status_analise === "aceita" ? "verde" : "cinza")))) : h("p", { class: "muted" }, "Nenhuma sinalização.");
 
   // ---- fotos, detecções e histórico
   const galeria = fotosImg.length ? h("div", { class: "fotos" }, fotosImg.map((f, i) => f.src ? h("button", { class: "foto", style: { border: 0, padding: 0, cursor: "pointer" }, onclick: () => modal({ titulo: `Foto ${i + 1}`, corpo: h("img", { src: f.src, class: "card-foto-ampliada", alt: "" }) }) }, h("img", { src: f.src, alt: "" }), f.finalidade === "depois" ? badge("Depois", "verde") : null) : null)) : h("p", { class: "muted" }, "Nenhuma foto enviada.");
@@ -315,29 +409,44 @@ rota("gestao/ocorrencia/:id", ["gestor", "admin"], async (p) => {
 
 // ---------------------------------------------------------------- triagem da IA
 rota("gestao/triagem", ["gestor", "admin"], async () => {
-  const r = await api("GET", "/gestao/triagem", { query: comArea({ limite: 20 }) });
-  const lista = h("div", { class: "grade g2" });
-  if (!r.itens.length) lista.replaceChildren(vazio("Nenhuma foto aguardando a triagem.", "camera"));
-  for (const o of r.itens) {
-    const det = await api("GET", `/gestao/ocorrencias/${o.id_ocorrencia}`).catch(() => null);
-    const primeira = det && det.fotos && det.fotos[0] ? await imagemUrl(det.fotos[0].url).catch(() => null) : null;
-    const motivo = h("input", { class: "entrada", placeholder: "Motivo da recusa (mín. 5 letras)" });
-    const grav = h("select", { class: "entrada" }, h("option", { value: "leve" }, "Baixa"), h("option", { value: "moderado" }, "Média"), h("option", { value: "grave" }, "Alta"));
-    grav.value = o.gravidade_ia || "moderado";
-    lista.append(h("div", { class: "cartao", style: { display: "flex", flexDirection: "column", gap: "12px" } },
-      primeira ? h("img", { src: primeira, alt: "", style: { width: "100%", height: "220px", objectFit: "cover", borderRadius: "14px" } }) : h("div", { style: { height: "220px", borderRadius: "14px", background: "#e7e4dc", display: "grid", placeItems: "center" }, html: ic("image", 36) }),
-      h("div", { class: "linha", style: { justifyContent: "space-between" } }, h("b", {}, `#${o.id_ocorrencia} · ${ROTULO_TIPO_CURTO(o.tipo)}`), h("span", { class: "muted" }, fmtData(o.criado_em))),
-      h("div", { class: "linha" }, badge(`Confiança da IA: ${o.confianca_ia !== null && o.confianca_ia !== undefined ? fmtPct(o.confianca_ia * 100) : "—"}`, "amarelo"), o.qtd_caixas ? badge(`${o.qtd_caixas} caixa(s)`, "cinza") : null),
-      h("div", { class: "grade g2", style: { gap: "10px" } }, h("div", { class: "campo" }, h("label", {}, "Gravidade ao aprovar"), grav), h("div", { class: "campo" }, h("label", {}, "Motivo da recusa"), motivo)),
-      h("div", { class: "linha" },
-        h("button", { class: "btn btn-pri", onclick: async () => { try { await api("POST", `/gestao/ocorrencias/${o.id_ocorrencia}/triagem`, { corpo: { decisao: "aprovada", gravidade_verificada: grav.value } }); toast("Aprovada e publicada."); renderRota(); } catch (e) { toast(e.message, "erro"); } }, html: ic("check", 16) + "<span>Aprovar</span>" }),
-        h("button", { class: "btn btn-perigo", onclick: async () => { try { await api("POST", `/gestao/ocorrencias/${o.id_ocorrencia}/triagem`, { corpo: { decisao: "recusada", motivo: motivo.value.trim() } }); toast("Recusada."); renderRota(); } catch (e) { toast(e.message, "erro"); } }, html: ic("x", 16) + "<span>Recusar</span>" }),
-        h("a", { class: "btn btn-sec", href: "#/gestao/ocorrencia/" + o.id_ocorrencia, html: "<span>Detalhes</span>" }))));
-  }
+  const pag = { limite: 20, deslocamento: 0 };
+  const conteudo = h("div");
+  const carregar = async () => {
+    conteudo.replaceChildren(carregando());
+    try {
+      const r = await api("GET", "/gestao/triagem", { query: comArea({ limite: pag.limite, deslocamento: pag.deslocamento }) });
+      const lista = h("div", { class: "grade g2" });
+      if (!r.itens.length) lista.replaceChildren(vazio("Nenhuma foto aguardando a triagem.", "camera"));
+      for (const o of r.itens) {
+        const det = await api("GET", `/gestao/ocorrencias/${o.id_ocorrencia}`).catch(() => null);
+        const primeira = det && det.fotos && det.fotos[0] ? await imagemUrl(det.fotos[0].url).catch(() => null) : null;
+        const motivo = h("input", { class: "entrada", placeholder: "Motivo da recusa (mín. 5 letras)" });
+        const grav = h("select", { class: "entrada" }, h("option", { value: "leve" }, "Baixa"), h("option", { value: "moderado" }, "Média"), h("option", { value: "grave" }, "Alta"));
+        grav.value = o.gravidade_ia || "moderado";
+        lista.append(h("div", { class: "cartao", style: { display: "flex", flexDirection: "column", gap: "12px" } },
+          primeira ? h("img", { src: primeira, alt: "", style: { width: "100%", height: "220px", objectFit: "cover", borderRadius: "14px" } }) : h("div", { style: { height: "220px", borderRadius: "14px", background: "#e7e4dc", display: "grid", placeItems: "center" }, html: ic("image", 36) }),
+          h("div", { class: "linha", style: { justifyContent: "space-between" } }, h("b", {}, `#${o.id_ocorrencia} · ${ROTULO_TIPO_CURTO(o.tipo)}`), h("span", { class: "muted" }, fmtData(o.criado_em))),
+          h("div", { class: "linha" }, badge(`Confiança da IA: ${o.confianca_ia !== null && o.confianca_ia !== undefined ? fmtPct(o.confianca_ia * 100) : "—"}`, "amarelo"), o.qtd_caixas ? badge(`${o.qtd_caixas} caixa(s)`, "cinza") : null),
+          h("div", { class: "grade g2", style: { gap: "10px" } }, h("div", { class: "campo" }, h("label", {}, "Gravidade ao aprovar"), grav), h("div", { class: "campo" }, h("label", {}, "Motivo da recusa"), motivo)),
+          h("div", { class: "linha" },
+            h("button", { class: "btn btn-pri", onclick: async () => { try { await api("POST", `/gestao/ocorrencias/${o.id_ocorrencia}/triagem`, { corpo: { decisao: "aprovada", gravidade_verificada: grav.value } }); toast("Aprovada e publicada."); renderRota(); } catch (e) { toast(e.message, "erro"); } }, html: ic("check", 16) + "<span>Aprovar</span>" }),
+            h("button", { class: "btn btn-perigo", onclick: async () => { try { await api("POST", `/gestao/ocorrencias/${o.id_ocorrencia}/triagem`, { corpo: { decisao: "recusada", motivo: motivo.value.trim() } }); toast("Recusada."); renderRota(); } catch (e) { toast(e.message, "erro"); } }, html: ic("x", 16) + "<span>Recusar</span>" }),
+            h("a", { class: "btn btn-sec", href: "#/gestao/ocorrencia/" + o.id_ocorrencia, html: "<span>Detalhes</span>" }))));
+      }
+      conteudo.replaceChildren(
+        h("div", { class: "muted", style: { marginBottom: "12px" } }, `${fmtNum(r.total)} foto(s) aguardando decisão`),
+        lista,
+        h("div", { class: "tabela-w", style: { marginTop: "14px" } },
+          paginacao({ total: r.total, limite: pag.limite, deslocamento: pag.deslocamento, aoMudar: (d) => { pag.deslocamento = d; carregar(); } })));
+    } catch (e) {
+      conteudo.replaceChildren(erroTela(e));
+    }
+  };
+  await carregar();
   return {
     titulo: "Triagem da IA",
     sub: "Fotos em que a IA ficou na dúvida ou que vieram da galeria. Aprove ou recuse cada uma.",
-    corpo: h("div", { class: "conteudo", style: { padding: 0 } }, h("div", { class: "muted" }, `${fmtNum(r.total)} foto(s) aguardando decisão`), lista),
+    corpo: h("div", { class: "conteudo", style: { padding: 0 } }, conteudo),
   };
 }, { titulo: "Triagem da IA" });
 
@@ -388,13 +497,13 @@ rota("gestao/mapa", ["gestor", "admin"], async () => {
 
 // ---------------------------------------------------------------- sinalizações
 rota("gestao/sinalizacoes", ["gestor", "admin"], async () => {
-  const st = { v: "pendente" };
+  const st = { v: "pendente", deslocamento: 0, limite: 50 };
   const corpo = h("div");
   const carregar = async () => {
     corpo.replaceChildren(carregando());
     try {
-      const r = await api("GET", "/gestao/sinalizacoes", { query: comArea({ status_analise: st.v, limite: 50 }) });
-      corpo.replaceChildren(h("div", { class: "tabela-w" }, h("table", {},
+      const r = await api("GET", "/gestao/sinalizacoes", { query: comArea({ status_analise: st.v, limite: st.limite, deslocamento: st.deslocamento }) });
+      const tabela = h("div", { class: "tabela-w" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Ocorrência", "Motivo", "Detalhes", "Enviada em", "Situação", "Ações"].map((t) => h("th", {}, t)))),
         h("tbody", {}, r.itens.length ? r.itens.map((s) => h("tr", {},
           h("td", {}, h("a", { href: "#/gestao/ocorrencia/" + s.id_ocorrencia }, "#" + s.id_ocorrencia), h("div", { class: "ajuda" }, ROTULO_TIPO_CURTO(s.tipo))),
@@ -403,8 +512,15 @@ rota("gestao/sinalizacoes", ["gestor", "admin"], async () => {
           h("td", {}, fmtData(s.criada_em)),
           h("td", {}, badge(s.status_analise === "pendente" ? "Pendente" : s.status_analise === "aceita" ? "Aceita" : "Rejeitada", s.status_analise === "pendente" ? "amarelo" : s.status_analise === "aceita" ? "verde" : "cinza")),
           h("td", {}, s.status_analise === "pendente" ? h("div", { class: "linha" },
-            h("button", { class: "btn btn-pri btn-peq", onclick: async () => { await api("POST", `/gestao/sinalizacoes/${s.id_sinalizacao}/analisar`, { corpo: { resultado: "aceita" } }); toast("Aviso aceito."); carregar(); } }, "Aceitar"),
-            h("button", { class: "btn btn-sec btn-peq", onclick: async () => { await api("POST", `/gestao/sinalizacoes/${s.id_sinalizacao}/analisar`, { corpo: { resultado: "rejeitada" } }); toast("Aviso rejeitado."); carregar(); } }, "Rejeitar")) : "—"))) : h("tr", {}, h("td", { colspan: 6 }, vazio("Nenhuma sinalização nesta lista.", "alert")))))));
+            h("button", { class: "btn btn-pri btn-peq", onclick: () => analisarSinalizacao(s.id_sinalizacao, "aceita", carregar) }, "Aceitar"),
+            h("button", { class: "btn btn-sec btn-peq", onclick: () => analisarSinalizacao(s.id_sinalizacao, "rejeitada", carregar) }, "Rejeitar")) : "—")))
+        : h("tr", {}, h("td", { colspan: 6 }, vazio("Nenhuma sinalização nesta lista.", "alert"))))));
+      corpo.replaceChildren(tabela, paginacao({
+        total: r.total,
+        limite: st.limite,
+        deslocamento: st.deslocamento,
+        aoMudar: (d) => { st.deslocamento = d; carregar(); },
+      }));
     } catch (e) { corpo.replaceChildren(erroTela(e)); }
   };
   await carregar();
@@ -412,14 +528,17 @@ rota("gestao/sinalizacoes", ["gestor", "admin"], async () => {
     titulo: "Sinalizações",
     sub: "Avisos dos cidadãos sobre duplicidades, localização ou informações erradas.",
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
-      h("div", { class: "filtros" }, [["pendente", "Pendentes"], ["aceita", "Aceitas"], ["rejeitada", "Rejeitadas"], ["todas", "Todas"]].map(([v, t]) => h("button", { class: "chip " + (st.v === v ? "ativo" : ""), "data-sg": v, onclick: () => { st.v = v; document.querySelectorAll("[data-sg]").forEach((c) => c.classList.toggle("ativo", c.dataset.sg === v)); carregar(); } }, t))),
+      h("div", { class: "filtros" }, [["pendente", "Pendentes"], ["aceita", "Aceitas"], ["rejeitada", "Rejeitadas"], ["todas", "Todas"]].map(([v, t]) => h("button", { class: "chip " + (st.v === v ? "ativo" : ""), "data-sg": v, onclick: () => { st.v = v; st.deslocamento = 0; document.querySelectorAll("[data-sg]").forEach((c) => c.classList.toggle("ativo", c.dataset.sg === v)); carregar(); } }, t))),
       corpo),
   };
 }, { titulo: "Sinalizações" });
 
 // ---------------------------------------------------------------- estatísticas
 rota("gestao/estatisticas", ["gestor", "admin"], async () => {
-  const res = await api("GET", "/gestao/resumo", { query: comArea() });
+  const [res, periodoInicial] = await Promise.all([
+    api("GET", "/gestao/resumo", { query: comArea() }),
+    api("GET", "/gestao/estatisticas", { query: comArea({ dias: 30 }) }),
+  ]);
   const ps = res.por_status;
   const total = Object.values(ps).reduce((a, b) => a + b, 0);
   const resolvidas = ps.resolvida || 0, abertas = ps.aberta || 0, descartadas = ps.descartada || 0, duplicadas = ps.duplicada || 0;
@@ -430,11 +549,64 @@ rota("gestao/estatisticas", ["gestor", "admin"], async () => {
   });
   const somaT = Object.values(porTipo).reduce((a, b) => a + b, 0) || 1;
   const maxG = Math.max(1, ...Object.values(porGrav));
-  const kpi = (cls, icone, valor, rot) => h("div", { class: "kpi " + cls }, h("span", { html: ic(icone, 24) }), h("div", { class: "valor" }, fmtNum(valor)), h("div", { class: "rotulo" }, rot));
+  const kpi = (cls, icone, valor, rot) => h("div", { class: "kpi " + cls }, h("span", { html: ic(icone, 24) }), h("div", { class: "valor" }, typeof valor === "number" ? fmtNum(valor) : valor), h("div", { class: "rotulo" }, rot));
+  const periodoConteudo = h("div");
+  const renderPeriodo = (dados) => {
+    const dias = dados.por_dia || [];
+    const maxDia = Math.max(1, ...dias.flatMap((d) => [d.registradas, d.resolvidas]));
+    const passoRotulo = Math.max(1, Math.ceil(dias.length / 10));
+    const barras = h("div", { style: { overflowX: "auto" } },
+      h("div", { class: "grafico-barras", style: { height: "210px", gap: "3px", minWidth: dias.length > 30 ? `${dias.length * 9}px` : "100%" } },
+        dias.map((d, i) => {
+          const data = new Date(`${d.dia}T12:00:00`);
+          const rotulo = data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+          return h("div", {
+            class: "col",
+            style: { minWidth: dias.length > 30 ? "6px" : "0", gap: "4px" },
+            title: `${rotulo}: ${d.registradas} registradas, ${d.resolvidas} resolvidas`,
+            "aria-label": `${rotulo}: ${d.registradas} registradas, ${d.resolvidas} resolvidas`,
+          },
+          h("div", { class: "pilha", style: { height: "155px", flexDirection: "row", alignItems: "flex-end", gap: "2px" } },
+            h("i", { style: { flex: 1, height: `${(d.registradas / maxDia) * 100}%`, background: "#f6c744" } }),
+            h("i", { style: { flex: 1, height: `${(d.resolvidas / maxDia) * 100}%`, background: "#3f9d4f" } })),
+          i % passoRotulo === 0 || i === dias.length - 1 ? h("small", {}, rotulo) : h("small", {}, ""));
+        })));
+    const media = dados.tempo_medio_solucao_horas;
+    periodoConteudo.replaceChildren(
+      h("div", { class: "grade g4" },
+        kpi("escuro", "alert", dados.registradas, "Registradas no período"),
+        kpi("claro", "check", dados.resolvidas, "Resolvidas no período"),
+        kpi("amarelo", "clock", media === null ? "—" : `${Number(media).toLocaleString("pt-BR")} h`, "Tempo médio até resolver"),
+        kpi("cinza", "layers", dados.abertas_agora, "Abertas atualmente")),
+      h("div", { class: "cartao", style: { marginTop: "14px" } },
+        h("h3", { html: ic("chart", 20) + "<span>Movimentação diária</span>" }),
+        h("div", { class: "legenda-lista" },
+          h("div", { class: "l" }, h("i", { style: { background: "#f6c744" } }), "Registradas"),
+          h("div", { class: "l" }, h("i", { style: { background: "#3f9d4f" } }), "Resolvidas")),
+        barras));
+  };
+  const selPeriodo = h("select", { class: "entrada", "aria-label": "Período das estatísticas", onchange: async (e) => {
+    periodoConteudo.replaceChildren(carregando());
+    try {
+      const dados = await api("GET", "/gestao/estatisticas", { query: comArea({ dias: Number(e.target.value) }) });
+      renderPeriodo(dados);
+    } catch (erro) {
+      periodoConteudo.replaceChildren(erroTela(erro));
+    }
+  } },
+  h("option", { value: 7 }, "Últimos 7 dias"),
+  h("option", { value: 30, selected: true }, "Últimos 30 dias"),
+  h("option", { value: 90 }, "Últimos 90 dias"));
+  renderPeriodo(periodoInicial);
   return {
     titulo: "Estatísticas e Relatórios",
     sub: "Acompanhe os dados das ocorrências e a eficiência do atendimento.",
     corpo: h("div", { class: "conteudo", style: { padding: 0 } },
+      h("div", { class: "cartao" },
+        h("div", { class: "linha", style: { justifyContent: "space-between", marginBottom: "12px" } },
+          h("h3", { html: ic("chart", 20) + "<span>Estatísticas por período</span>" }),
+          selPeriodo),
+        periodoConteudo),
       h("div", { class: "grade g4" },
         kpi("escuro", "alert", total, "Total de ocorrências"),
         kpi("claro", "check", resolvidas, `Resolvidas (${fmtPct(total ? (resolvidas / total) * 100 : 0)})`),
@@ -451,7 +623,6 @@ rota("gestao/estatisticas", ["gestor", "admin"], async () => {
         h("div", { class: "cartao", style: { textAlign: "center" } }, anel(total ? (resolvidas / total) * 100 : 0, "#3f9d4f"), h("p", { class: "ajuda", style: { marginTop: "8px" } }, "Taxa de resolvidas")),
         h("div", { class: "cartao", style: { textAlign: "center" } }, anel(res.triagem_pendente ? 100 : 0, "#f6c744"), h("p", { class: "ajuda", style: { marginTop: "8px" } }, `Triagem pendente: ${fmtNum(res.triagem_pendente)}`)),
         h("div", { class: "cartao", style: { textAlign: "center" } }, anel(res.sinalizacoes_pendentes ? 100 : 0, "#d9453d"), h("p", { class: "ajuda", style: { marginTop: "8px" } }, `Sinalizações pendentes: ${fmtNum(res.sinalizacoes_pendentes)}`))),
-      h("p", { class: "ajuda" }, "Séries mensais e exportação em PDF ainda não existem na API: estes números vêm do resumo atual da gestão."),
     ),
   };
 }, { titulo: "Estatísticas e Relatórios" });

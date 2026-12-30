@@ -63,6 +63,9 @@ svg{flex:none}
 .side{background:var(--preto);color:#f1ecdc;display:flex;flex-direction:column;padding:22px 14px 16px;position:sticky;top:0;height:100vh;overflow:auto}
 .side .logo{margin-bottom:22px}
 .nav{display:flex;flex-direction:column;gap:4px}
+.side-admin{overflow:hidden}
+.side-admin>.logo,.side-admin>.side-rodape{flex-shrink:0}
+.side-admin .nav-admin{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .nav a{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;text-decoration:none;color:#f1ecdc;font-size:14.5px;font-weight:500;position:relative}
 .nav a:hover{background:var(--preto-2)}
 .nav a.ativo{background:var(--amarelo);color:var(--preto);font-weight:700}
