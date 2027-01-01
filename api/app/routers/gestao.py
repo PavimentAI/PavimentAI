@@ -1,6 +1,8 @@
+import csv
+import io
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 
 from .. import auditoria, avisos_cidadao
 from ..db import get_conn
@@ -238,6 +240,44 @@ def listar(
         limite,
         deslocamento,
     )
+
+
+def _celula(v):
+    """Evita que o texto digitado por um cidadão vire fórmula no Excel."""
+    return "'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r")) else v
+
+
+@router.get("/relatorio.csv")
+def exportar_relatorio(
+    status: Literal["aberta", "resolvida", "descartada", "duplicada", "todas"] = "aberta",
+    tipo: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{1,19}$")] = None,
+    gravidade: Literal["leve", "moderado", "grave"] | None = None,
+    id_area: Annotated[int | None, Query(ge=1, description="Só para admin")] = None,
+    u=Depends(Gestao),
+    conn=Depends(get_conn),
+):
+    """Planilha da cidade, na ordem de prioridade."""
+    saida = io.StringIO()
+    escritor = csv.writer(saida, delimiter=";")
+    escritor.writerow(["Ordem", "Código", "Tipo", "Categoria", "Status", "Gravidade", "Pontuação",
+                       "Registrada em", "Latitude", "Longitude", "Vizinhas (50 m)", "Fotos", "Descrição"])
+    ordem, desloc = 0, 0
+    while True:
+        pagina = listar(status=status, tipo=tipo, gravidade=gravidade, ordenar="prioridade", id_area=id_area,
+                        limite=500, deslocamento=desloc, codigo=None, u=u, conn=conn)
+        for o in pagina["itens"]:
+            ordem += 1
+            escritor.writerow([_celula(x) for x in (
+                ordem, o["id_ocorrencia"], o["tipo"], o["categoria"], o["status"], o["gravidade"],
+                o["pontuacao"], o["criado_em"].strftime("%d/%m/%Y %H:%M"), o["latitude"], o["longitude"],
+                o["vizinhas"], o["qtd_fotos"], o["descricao"])])
+        desloc += 500
+        if desloc >= pagina["total"]:
+            break
+    auditoria.registrar(conn, "relatorio_exportado", u["id_usuario"], "ocorrencias", None,
+                        {"linhas": ordem, "status": status, "id_area": _escopo(u, id_area)})
+    return Response("\ufeff" + saida.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="relatorio_pavimentai.csv"'})
 
 
 @router.get("/ocorrencias/{id_ocorrencia}")

@@ -229,15 +229,40 @@ rota("admin/cidadaos", ["admin"], async () => {
   const pag = { limite: 15, deslocamento: 0 };
   const busca = { v: "" };
   const corpo = h("div");
+  const pedirMotivo = (titulo, ok, enviar) => {
+    const motivo = h("textarea", { class: "entrada", maxlength: 1000, placeholder: "Motivo (mínimo de 10 letras)" });
+    modal({ titulo, corpo: h("div", { class: "form" }, motivo), acoes: [
+      { texto: "Cancelar", classe: "btn-sec" },
+      { texto: ok, classe: "btn-pri", onclick: async () => {
+        try { const r = await enviar(motivo.value.trim()); toast(r.mensagem); carregar(); }
+        catch (e) { toast(e.message, "erro"); return false; }
+      } },
+    ] });
+  };
+  const ver = async (id) => {
+    try {
+      const x = await api("GET", `/admin/usuarios/${id}`);
+      modal({ titulo: x.nome, corpo: h("div", { class: "form", style: { gap: "6px" } },
+        [["E-mail", x.email], ["Telefone", x.telefone || "—"], ["Status", x.status_conta], ["Cadastro", fmtData(x.criado_em)], ["Residência", x.cidade_residencia || "—"], ["Buracos registrados", fmtNum(x.total_buracos)]]
+          .map(([k, v]) => h("div", {}, h("span", { class: "muted" }, k + ": "), h("b", {}, v))),
+        x.buracos.map((b) => h("div", { class: "ajuda" }, `#${b.id_ocorrencia} · ${b.status} · ${fmtData(b.criado_em, true)}`))),
+        acoes: [{ texto: "Fechar", classe: "btn-sec" }] });
+    } catch (e) { toast(e.message, "erro"); }
+  };
+  const acoes = (u) => h("div", { class: "linha" },
+    h("button", { class: "btn btn-sec btn-peq", onclick: () => ver(u.id_usuario) }, "Ver"),
+    u.status_conta === "ativa" ? h("button", { class: "btn btn-perigo btn-peq", onclick: () => pedirMotivo(`Suspender ${u.nome}?`, "Suspender", (motivo) => api("POST", `/admin/usuarios/${u.id_usuario}/suspender`, { corpo: { motivo } })) }, "Suspender") : null,
+    u.status_conta === "suspensa" ? h("button", { class: "btn btn-pri btn-peq", onclick: () => pedirMotivo(`Reativar ${u.nome}?`, "Reativar", (motivo) => api("POST", `/admin/usuarios/${u.id_usuario}/reativar`, { corpo: { motivo } })) }, "Reativar") : null);
   const carregar = async () => {
     corpo.replaceChildren(carregando());
     try {
       const r = await api("GET", "/admin/usuarios", { query: { papel: "cidadao", busca: busca.v || undefined, limite: pag.limite, deslocamento: pag.deslocamento } });
       corpo.replaceChildren(h("div", { class: "tabela-w" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Nome", "E-mail", "Residência", "Status"].map((t) => h("th", {}, t)))),
+        h("thead", {}, h("tr", {}, ["Nome", "E-mail", "Residência", "Status", "Ações"].map((t) => h("th", {}, t)))),
         h("tbody", {}, r.itens.length ? r.itens.map((u) => h("tr", {},
           h("td", {}, h("b", {}, u.nome)), h("td", {}, u.email), h("td", {}, u.cidade_residencia || "—"),
-          h("td", {}, badge(u.status_conta === "ativa" ? "Ativo" : u.status_conta, u.status_conta === "ativa" ? "verde" : "cinza")))) : h("tr", {}, h("td", { colspan: 4 }, vazio("Nenhum cidadão encontrado.", "users")))))),
+          h("td", {}, badge(u.status_conta === "ativa" ? "Ativo" : u.status_conta, u.status_conta === "ativa" ? "verde" : "cinza")),
+          h("td", {}, acoes(u)))) : h("tr", {}, h("td", { colspan: 5 }, vazio("Nenhum cidadão encontrado.", "users")))))),
         h("div", { class: "tabela-w", style: { background: "transparent", boxShadow: "none", marginTop: "-16px" } }, paginacao({ total: r.total, limite: pag.limite, deslocamento: pag.deslocamento, aoMudar: (d) => { pag.deslocamento = d; carregar(); } })));
     } catch (e) { corpo.replaceChildren(erroTela(e)); }
   };
@@ -250,6 +275,40 @@ rota("admin/cidadaos", ["admin"], async () => {
       corpo),
   };
 }, { titulo: "Cidadãos" });
+
+// ---------------------------------------------------------------- auditoria
+rota("admin/auditoria", ["admin"], async () => {
+  const pag = { limite: 30, deslocamento: 0 };
+  const f = { busca: "", de: "", ate: "" };
+  const corpo = h("div");
+  const carregar = async () => {
+    corpo.replaceChildren(carregando());
+    try {
+      const r = await api("GET", "/admin/auditoria", { query: { busca: f.busca.length >= 2 ? f.busca : undefined, de: f.de || undefined, ate: f.ate || undefined, limite: pag.limite, deslocamento: pag.deslocamento } });
+      corpo.replaceChildren(h("div", { class: "tabela-w" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Quando", "Quem", "Ação", "Em quê", "Detalhes"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, r.itens.length ? r.itens.map((a) => h("tr", {},
+          h("td", {}, fmtData(a.criado_em)),
+          h("td", {}, a.nome ? `${a.nome} (${ROTULO_PAPEL[a.papel]})` : "Sistema"),
+          h("td", {}, a.acao.replaceAll("_", " ")),
+          h("td", {}, a.entidade_afetada ? `${a.entidade_afetada} ${a.id_registro_afetado ?? ""}` : "—"),
+          h("td", {}, a.detalhes ? Object.entries(a.detalhes).map(([k, v]) => `${k}: ${v}`).join("; ") : "—"))) : h("tr", {}, h("td", { colspan: 5 }, vazio("Nenhum registro.", "list")))))),
+        paginacao({ total: r.total, limite: pag.limite, deslocamento: pag.deslocamento, aoMudar: (d) => { pag.deslocamento = d; carregar(); } }));
+    } catch (e) { corpo.replaceChildren(erroTela(e)); }
+  };
+  const mudar = (k, v) => { f[k] = v; pag.deslocamento = 0; carregar(); };
+  await carregar();
+  return {
+    titulo: "Auditoria",
+    sub: "Quem fez o quê na plataforma.",
+    corpo: h("div", { class: "conteudo", style: { padding: 0 } },
+      h("div", { class: "filtros" },
+        h("input", { class: "entrada", placeholder: "Nome ou e-mail de quem fez…", oninput: debounce((e) => mudar("busca", e.target.value.trim()), 350) }),
+        h("input", { class: "entrada", type: "date", "aria-label": "De", onchange: (e) => mudar("de", e.target.value) }),
+        h("input", { class: "entrada", type: "date", "aria-label": "Até", onchange: (e) => mudar("ate", e.target.value) })),
+      corpo),
+  };
+}, { titulo: "Auditoria" });
 
 // ---------------------------------------------------------------- monitoramento (ocorrências de todas as cidades)
 rota("admin/monitoramento", ["admin"], async () => telaListaOcorrencias("Monitoramento de Ocorrências", "Acompanhe as ocorrências da cidade selecionada no topo, com filtros por tipo, gravidade e status."), { titulo: "Monitoramento de Ocorrências" });

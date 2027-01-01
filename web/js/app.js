@@ -130,6 +130,7 @@ const NAV = {
     { r: "admin/cidadaos", n: "Cidadãos", i: "users" },
     { r: "admin/monitoramento", n: "Monitoramento de Ocorrências", i: "activity" },
     { r: "admin/tipos", n: "Tipos de Ocorrência", i: "tool" },
+    { r: "admin/auditoria", n: "Auditoria", i: "list" },
     { r: "gestao/mapa", n: "Mapa Inteligente", i: "pin" },
     { r: "gestao/triagem", n: "Triagem da IA", i: "camera" },
     { r: "gestao/sinalizacoes", n: "Sinalizações", i: "alert" },

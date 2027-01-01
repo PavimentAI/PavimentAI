@@ -1,8 +1,11 @@
 import json
+from contextlib import contextmanager
+from datetime import date
 from typing import Annotated, Literal
 
 import psycopg.errors
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from pydantic import BaseModel, Field, StringConstraints
 
 from .. import auditoria, ibge
 from ..config import settings
@@ -310,43 +313,79 @@ def atualizar_usuario(
     return usuario
 
 
+class MotivoIn(BaseModel):
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = Field(min_length=10)
+
+
+@contextmanager
+def _regras_do_banco():
+    try:
+        yield
+    except psycopg.errors.InsufficientPrivilege as e:
+        raise HTTPException(403, e.diag.message_primary)
+    except psycopg.errors.NoData as e:
+        raise HTTPException(404, e.diag.message_primary)
+    except psycopg.errors.InvalidParameterValue as e:
+        raise HTTPException(409, e.diag.message_primary)
+
+
+@router.post("/usuarios/{id_usuario}/suspender")
+def suspender_usuario(id_usuario: IdBigint, dados: MotivoIn, u=Depends(SoAdmin), conn=Depends(get_conn_admin)):
+    with _regras_do_banco():
+        conn.execute("SELECT admin_bloquear_conta(%s, %s, 'suspensa', %s)",
+                     (u["id_usuario"], id_usuario, dados.motivo))
+    return {"mensagem": "Conta suspensa."}
+
+
+@router.post("/usuarios/{id_usuario}/reativar")
+def reativar_usuario(id_usuario: IdBigint, dados: MotivoIn, u=Depends(SoAdmin), conn=Depends(get_conn_admin)):
+    with _regras_do_banco():
+        conn.execute("SELECT admin_reativar_conta(%s, %s, %s)",
+                     (u["id_usuario"], id_usuario, dados.motivo))
+    return {"mensagem": "Conta reativada."}
+
+
 @router.delete("/usuarios/{id_usuario}")
 def desativar_usuario(id_usuario: IdBigint, u=Depends(SoAdmin), conn=Depends(get_conn_admin)):
     """Desativa um cidadão sem apagar seus relatos ou o histórico de auditoria."""
-    if id_usuario == u["id_usuario"]:
-        raise HTTPException(409, "Você não pode desativar a própria conta.")
-    atual = conn.execute(
-        "SELECT papel, status_conta FROM usuarios WHERE id_usuario = %s FOR UPDATE",
+    with _regras_do_banco():
+        conn.execute("SELECT admin_bloquear_conta(%s, %s, 'desativada', NULL)", (u["id_usuario"], id_usuario))
+    return conn.execute(
+        "SELECT id_usuario, nome, email, papel, status_conta FROM usuarios WHERE id_usuario = %s",
         (id_usuario,),
     ).fetchone()
-    if atual is None:
-        raise HTTPException(404, "Usuário não encontrado.")
-    if atual["papel"] != "cidadao":
-        raise HTTPException(409, "Esta ação só está disponível para contas de cidadão.")
-    if atual["status_conta"] == "desativada":
-        raise HTTPException(409, "Esta conta já está desativada.")
 
-    usuario = conn.execute(
-        """
-        UPDATE usuarios SET status_conta = 'desativada'
-        WHERE id_usuario = %s
-        RETURNING id_usuario, nome, email, papel, status_conta
-        """,
-        (id_usuario,),
-    ).fetchone()
-    conn.execute(
-        "UPDATE sessoes SET revogada_em = now() "
-        "WHERE id_usuario = %s AND revogada_em IS NULL",
-        (id_usuario,),
-    )
-    auditoria.registrar(
+
+@router.get("/auditoria")
+def listar_auditoria(
+    acao: Annotated[str | None, Query(max_length=60)] = None,
+    busca: Annotated[str | None, Query(min_length=2, max_length=60, description="Nome ou e-mail de quem fez")] = None,
+    de: date | None = None,
+    ate: date | None = None,
+    limite: Annotated[int, Query(ge=1, le=100)] = 30,
+    deslocamento: Annotated[int, Query(ge=0)] = 0,
+    u=Depends(SoAdmin),
+    conn=Depends(get_conn_admin),
+):
+    """Quem fez o quê, do mais recente para o mais antigo. Só leitura."""
+    return paginar(
         conn,
-        "conta_cidadao_desativada_pelo_admin",
-        u["id_usuario"],
-        "usuarios",
-        id_usuario,
+        """
+        SELECT a.id_auditoria, a.criado_em, a.acao, a.entidade_afetada, a.id_registro_afetado,
+               a.detalhes, a.id_usuario, x.nome, x.email, x.papel, count(*) OVER () AS total
+        FROM auditoria a LEFT JOIN usuarios x ON x.id_usuario = a.id_usuario
+        WHERE (%(acao)s::text IS NULL OR a.acao = %(acao)s::text)
+          AND (%(busca)s::text IS NULL OR x.nome ILIKE '%%' || %(busca)s::text || '%%'
+                                       OR x.email ILIKE '%%' || %(busca)s::text || '%%')
+          AND (%(de)s::date IS NULL OR a.criado_em >= (%(de)s::date)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+          AND (%(ate)s::date IS NULL OR a.criado_em < (%(ate)s::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+        ORDER BY a.criado_em DESC, a.id_auditoria DESC
+        LIMIT %(limite)s OFFSET %(desloc)s
+        """,
+        {"acao": acao or None, "busca": busca, "de": de, "ate": ate},
+        limite,
+        deslocamento,
     )
-    return usuario
 
 
 @router.post("/usuarios/{id_usuario}/papel")

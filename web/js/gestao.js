@@ -86,6 +86,26 @@ rota("gestao", ["gestor", "admin"], async () => {
       h("td", {}, gravBadge(o.gravidade)),
       h("td", {}, statusBadge(o)))))));
 
+  const urgentes = await api("GET", "/gestao/ocorrencias", { query: comArea({ status: "aberta", ordenar: "prioridade", limite: 5 }) });
+  const primeiro = h("div", { class: "cartao", style: { gridColumn: "1 / -1" } },
+    h("h3", { html: ic("alert", 20) + "<span>O que resolver primeiro</span>" }),
+    h("p", { class: "ajuda" }, "Pontuação de 0 a 100: gravidade, dias esperando, buracos próximos e certeza da IA."),
+    urgentes.itens.length ? h("div", { class: "lista" }, urgentes.itens.map((o, i) => h("div", { class: "item", onclick: () => { location.hash = "#/gestao/ocorrencia/" + o.id_ocorrencia; } },
+      h("b", {}, `${i + 1}º`),
+      h("div", { class: "corpo" },
+        h("div", { class: "titulo" }, `#${o.id_ocorrencia} · ${ROTULO_TIPO_CURTO(o.tipo)}`),
+        h("div", { class: "sub" }, `${o.pontuacao} pontos · desde ${fmtData(o.criado_em, true)} · ${o.vizinhas} por perto`)),
+      gravBadge(o.gravidade)))) : vazio("Nenhuma ocorrência aberta.", "check"),
+    h("button", { class: "btn btn-sec", style: { marginTop: "12px" }, onclick: async () => {
+      try {
+        const texto = await api("GET", "/gestao/relatorio.csv", { query: comArea({ status: "todas" }) });
+        const url = URL.createObjectURL(new Blob(["\ufeff", texto], { type: "text/csv;charset=utf-8" }));
+        const a = h("a", { href: url, download: "relatorio_pavimentai.csv" });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (e) { toast(e.message, "erro"); }
+    } }, "Exportar relatório (CSV)"));
+
   return {
     titulo: `Olá, ${sessao.usuario.nome.split(/\s+/)[0]}! 👋`,
     sub: `Acompanhe e gerencie as ocorrências de infraestrutura urbana de ${nomeCidade(idAreaAtual())}.`,
@@ -98,6 +118,7 @@ rota("gestao", ["gestor", "admin"], async () => {
         kpi("cinza", "check", resolvidas, "Resolvidas"),
         kpi("cinza", "trash", descartadas, "Descartadas")),
       h("div", { class: "grade g-tudo", style: { alignItems: "start" } },
+        primeiro,
         h("div", { class: "cartao" }, h("h3", { html: ic("chart", 20) + "<span>Abertas por gravidade</span>" }), barras),
         h("div", { class: "cartao" }, h("h3", { html: ic("layers", 20) + "<span>Tipos de problema</span>" }),
           donut,
